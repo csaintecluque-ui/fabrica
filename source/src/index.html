@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>Fabrica — CAO pour l'impression 3D</title>
+<meta name="theme-color" content="#fbf8f1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fabrica">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="icon" type="image/svg+xml" href="__FAVICON__">
+<link rel="apple-touch-icon" href="__APPLE_ICON__">
+<style>__CSS__</style>
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand">__LOGO__<span>Fabrica</span></div>
+    <input id="docName" aria-label="Nom du projet" spellcheck="false" autocomplete="off">
+    <span class="grow"></span>
+    <button class="ib" id="bUndo" title="Annuler (Ctrl+Z)" aria-label="Annuler">__IC_UNDO__</button>
+    <button class="ib" id="bRedo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">__IC_REDO__</button>
+    <button class="ib" id="bTheme" aria-label="Thème"></button>
+    <button class="ib" id="bMenu" title="Fichier et aide" aria-label="Menu">__IC_MENU__</button>
+    <button class="ib" id="bSide" title="Paramètres et export" aria-label="Panneau latéral">__IC_PANEL__</button>
+  </header>
+  <main>
+    <section id="stage">
+      <canvas id="gl"></canvas>
+      <div id="welcome" class="float" hidden>
+        <div class="card">
+          <h2>Bienvenue dans Fabrica</h2>
+          <div>Modélisez des pièces à imprimer en 3D, comme dans Fusion, en plus simple.</div>
+          <ol>
+            <li><b>Esquisse</b> : lignes, arcs, rectangles, cercles, texte… ou une <b>photo</b> calibrée à décalquer. Cotez et contraignez comme dans Fusion.</li>
+            <li><b>Extruder</b> : touchez les zones fermées à extruder, tirez la flèche. Ajouter, couper ou créer une <b>nouvelle pièce</b>.</li>
+            <li>Touchez une <b>face</b> (esquisse, trou, tirer, coque) ou une <b>arête</b> (congé, chanfrein).</li>
+            <li>Les cotes acceptent des <b>formules</b> (<i>largeur/2 + 3</i>) via le panneau Paramètres.</li>
+            <li><b>Exporter en 3MF</b> : chaque pièce arrive séparément dans OrcaSlicer.</li>
+          </ol>
+          <div class="btns"><button id="wStart" class="btn primary">Dessiner une esquisse</button><button id="wEx" class="btn">Voir l'exemple</button><button id="wClose" class="btn">Fermer</button></div>
+        </div>
+      </div>
+      <div id="tools" class="float">
+        <button class="tb" data-t="sketch" title="Nouvelle esquisse">__IC_SKETCH__<span>Esquisse</span></button>
+        <button class="tb" data-t="extrude" title="Extruder une esquisse">__IC_EXTRUDE__<span>Extruder</span></button>
+        <button class="tb" data-t="revolve" title="Révolution autour d'un axe">__IC_REVOLVE__<span>Révolution</span></button>
+        <button class="tb" data-t="pull" title="Tirer ou enfoncer une face">__IC_PULL__<span>Tirer</span></button>
+        <button class="tb" data-t="hole" title="Percer un trou dans une face">__IC_HOLE__<span>Trou</span></button>
+        <span class="tsep"></span>
+        <button class="tb" data-t="fillet" title="Arrondir des arêtes">__IC_FILLET3__<span>Congé</span></button>
+        <button class="tb" data-t="chamfer" title="Biseauter des arêtes">__IC_CHAMFER3__<span>Chanfrein</span></button>
+        <button class="tb" data-t="shell" title="Évider en gardant une paroi">__IC_SHELL__<span>Coque</span></button>
+        <span class="tsep"></span>
+        <button class="tb" data-t="mirror" title="Copie symétrique">__IC_MIRROR3__<span>Miroir</span></button>
+        <button class="tb" data-t="pattern" title="Répéter en réseau">__IC_PATTERN__<span>Réseau</span></button>
+        <button class="tb" data-t="move" title="Déplacer, tourner, poser à plat">__IC_MOVE__<span>Déplacer</span></button>
+      </div>
+      <div id="views" class="float">
+        <button data-v="iso">Iso</button><button data-v="top">Dessus</button><button data-v="front">Face</button><button data-v="right" class="opt">Côté</button><button data-v="fit">Ajuster</button>
+      </div>
+      <div id="hint" class="float" hidden></div>
+      <div id="stat" class="float" hidden></div>
+      <div id="timeline" class="float"></div>
+      <div id="dlg" class="float" hidden></div>
+      <div id="facemenu" class="float" hidden></div>
+      <div id="sk" hidden></div>
+    </section>
+    <aside id="side"></aside>
+  </main>
+</div>
+<div id="toast" hidden></div>
+<input type="file" id="fileProj" accept=".json,application/json" hidden>
+<script type="module">__JS__</script>
+</body>
+</html>
