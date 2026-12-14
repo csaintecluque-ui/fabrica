@@ -1,9 +1,12 @@
 // Moteur géométrique v2 : document paramétrique -> corps (solides Manifold)
 import { M, initKernel } from './kernel.js';
 import { evalExpr, N } from './expr.js';
-import { sketchProfile, evalSketch } from './sketch/model.js';
+import { sketchProfile, evalSketch, chosenRegions } from './sketch/model.js';
+import { buildGen } from './gens.js';
+import { unpackMesh, meshToManifold } from './importers.js';
+import { loftSolid, sweepSolid, chainPath } from './organic.js';
 import { arena, pathPoints, shapePolys, profilePolys, legacyProfileCS } from './sketch/legacy.js';
-import { filletSolid } from './fillet.js';
+import { filletSolid, filletAll } from './fillet.js';
 import { toSTL } from './export.js';
 
 export { pathPoints, shapePolys, profilePolys };
@@ -216,7 +219,7 @@ export function rebuild(doc, opts = {}) {
   const status = {};
   const sketches = new Map();
   for (const f of doc.features) if (f.type === 'sketch') sketches.set(f.id, f);
-  let bodies = new Map(), order = [], tools = new Map(), featBody = {};
+  let bodies = new Map(), order = [], tools = new Map(), featBody = {}, defNames = {};
   let active = null;
   // clés de préfixe (géométrie uniquement)
   const feats = [];
@@ -229,7 +232,7 @@ export function rebuild(doc, opts = {}) {
   if (start > 0) {
     const sn = CACHE.snaps[start - 1];
     for (const [id, s] of sn.bodies) bodies.set(id, cp(s));
-    order = sn.order.slice(); active = sn.active; featBody = { ...sn.featBody };
+    order = sn.order.slice(); active = sn.active; featBody = { ...sn.featBody }; defNames = { ...sn.defNames };
     for (const [id, t] of sn.tools) tools.set(id, { ...t, tool: cp(t.tool) });
     Object.assign(status, sn.status);
   }
@@ -263,7 +266,7 @@ export function rebuild(doc, opts = {}) {
       CACHE.keys.push(keys[fi]);
       const st2 = {};
       for (const k in status) st2[k] = status[k];
-      CACHE.snaps.push({ bodies: new Map([...bodies].map(([id, s2]) => [id, cp(s2)])), order: order.slice(), active, featBody: { ...featBody }, tools: new Map([...tools].map(([id, t]) => [id, { ...t, tool: cp(t.tool) }])), status: st2 });
+      CACHE.snaps.push({ bodies: new Map([...bodies].map(([id, s2]) => [id, cp(s2)])), order: order.slice(), active, featBody: { ...featBody }, defNames: { ...defNames }, tools: new Map([...tools].map(([id, t]) => [id, { ...t, tool: cp(t.tool) }])), status: st2 });
     };
     if (f.type === 'sketch' || f.hidden) { snap(); continue; }
     try {
@@ -277,6 +280,51 @@ export function rebuild(doc, opts = {}) {
         const bid = apply(f, tool, mode);
         tools.set(f.id, { tool, mode, body: bid });
         featBody[f.id] = bid;
+      } else if (f.type === 'gen') {
+        const parts = buildGen(f.kind, f.p || {}, scope);
+        const at = (f.at || [0, 0, 0]).map((v) => N(v, scope, 0));
+        parts.forEach(([nm, sol], i) => { const id = f.id + '_' + i; defNames[id] = nm; const s2 = at.some((v) => v) ? sol.translate(at) : sol; if (s2 !== sol) sol.delete(); setBody(id, s2); });
+        featBody[f.id] = f.id + '_0';
+      } else if (f.type === 'import') {
+        const { verts, tris } = unpackMesh(f.mesh);
+        let m = meshToManifold(verts, tris);
+        const k = N(f.scale, scope, 100) / 100;
+        if (Math.abs(k - 1) > 1e-9) { const m2 = m.scale([k, k, k]); m.delete(); m = m2; }
+        if (f.center !== false) { const bb = m.boundingBox(); const m2 = m.translate([-(bb.min[0] + bb.max[0]) / 2, -(bb.min[1] + bb.max[1]) / 2, -bb.min[2]]); m.delete(); m = m2; }
+        defNames[f.id] = f.label || 'Import';
+        setBody(f.id, m);
+        featBody[f.id] = f.id;
+      } else if (f.type === 'loft' || f.type === 'sweep') {
+        const regionOf = (sk) => {
+          const { regs, idx } = chosenRegions(sk, scope, null);
+          const cand = (idx.length ? idx : regs.map((_, i) => i)).map((i) => regs[i]);
+          if (!cand.length) throw new Error('« ' + sk.name + ' » ne contient aucun contour fermé');
+          return cand.reduce((a, b) => (Math.abs(b.area) > Math.abs(a.area) ? b : a));
+        };
+        let tool;
+        if (f.type === 'loft') {
+          const sks = (f.sketches || []).map((id) => sketches.get(id)).filter(Boolean);
+          if (sks.length < 2) throw new Error('Choisissez au moins deux esquisses');
+          tool = loftSolid(sks.map((sk) => ({ pl: sk.plane, loop: regionOf(sk).outer })), f.smooth !== false);
+        } else {
+          const ps = sketches.get(f.profile), pa = sketches.get(f.path);
+          if (!ps || !pa) throw new Error('Choisissez le profil et le chemin');
+          if (ps.id === pa.id) throw new Error('Le profil et le chemin doivent être deux esquisses différentes');
+          const ch = chainPath(evalSketch(pa, scope).curves);
+          if (!ch) throw new Error('Le chemin ne contient aucun trait');
+          const path3 = ch.pts.map((q) => local2world(pa.plane, q[0], q[1]));
+          const reg = regionOf(ps), st = world2local(ps.plane, path3[0]);
+          const rel = (l) => l.map((q) => [q[0] - st[0], q[1] - st[1]]);
+          tool = sweepSolid(rel(reg.outer), path3, ch.closed, ps.plane);
+          for (const h of reg.holes) { const ht = sweepSolid(rel(h), path3, ch.closed, ps.plane); const t2 = tool.subtract(ht); tool.delete(); ht.delete(); tool = t2; }
+        }
+        const bid = apply(f, tool, f.mode || 'new');
+        tools.set(f.id, { tool, mode: f.mode || 'new', body: bid });
+        featBody[f.id] = bid;
+      } else if (f.type === 'smooth') {
+        const id = needBody(f);
+        setBody(id, filletAll(bodies.get(id), N(f.r, scope, 2), !!f.inner, f.kind || 'fillet'));
+        featBody[f.id] = id;
       } else if (f.type === 'fillet') {
         const id = needBody(f);
         const r = N(f.r, scope, 1);
@@ -329,7 +377,7 @@ export function rebuild(doc, opts = {}) {
   order.forEach((id, i) => {
     if (!bodies.has(id)) return;
     const mt = meta[id] || {};
-    list.push({ id, solid: bodies.get(id), name: mt.name || 'Corps ' + (i + 1), color: mt.color || BODY_COLORS[i % BODY_COLORS.length], hidden: !!mt.hidden });
+    list.push({ id, solid: bodies.get(id), name: mt.name || defNames[id] || 'Corps ' + (i + 1), color: mt.color || BODY_COLORS[i % BODY_COLORS.length], hidden: !!mt.hidden });
   });
   let merged;
   const res = {

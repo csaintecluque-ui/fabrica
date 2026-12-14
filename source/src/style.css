@@ -263,3 +263,13 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); padding
   .sk-actions .btn { padding: 6px 8px; }
   .sk-actions .btn.primary span { display: none; }
 }
+
+.gentiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.gtile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 13px; font-weight: 600; text-align: center; }
+.gtile:hover { border-color: var(--accent); background: var(--panel2); }
+.gtile .ic { color: var(--accent); }
+.genform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.genform .fld span { font-size: 11.5px; }
+.lsrow { display: flex; align-items: flex-end; gap: 6px; } .lsrow .fld { flex: 1; }
+#dlg { max-height: calc(100% - 120px); }
+.tb.hl { color: var(--accent); }

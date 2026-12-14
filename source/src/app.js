@@ -9,6 +9,8 @@ import { Sketcher } from './sketcher.js';
 import { ic } from './icons.js';
 import { N, parseField } from './expr.js';
 import { local2world } from './geom.js';
+import { GENS, genDefaults } from './gens.js';
+import { parseSTL, parse3MF, packMesh } from './importers.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -16,7 +18,7 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v, d = 2) => (typeof v === 'number' && isFinite(v) ? String(+v.toFixed(d)).replace('.', ',') : String(v ?? ''));
 const LS = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } } };
-const TYPE_ICON = { sketch: 'sketch', fillet: 'fillet3', chamfer: 'chamfer3', shell: 'shell', mirror: 'mirror3', pattern: 'pattern', move: 'move' };
+const TYPE_ICON = { sketch: 'sketch', fillet: 'fillet3', chamfer: 'chamfer3', shell: 'shell', mirror: 'mirror3', pattern: 'pattern', move: 'move', gen: 'magic', import: 'import', loft: 'loft', sweep: 'sweep', smooth: 'roundall' };
 const featIcon = (f) => (f.type === 'extrude' ? (f.kind === 'revolve' ? 'revolve' : f.src === 'face' ? 'pull' : f.src === 'hole' ? 'hole' : 'extrude') : f.type === 'fillet' ? (f.kind === 'chamfer' ? 'chamfer3' : 'fillet3') : TYPE_ICON[f.type] || 'cube');
 
 async function main() {
@@ -68,7 +70,7 @@ async function main() {
     try { return evalSketch(sk, scope).curves.map((c) => ({ pts: c.pts, closed: c.closed, cons: c.cons })); } catch (e) { return []; }
   }
   function updateSketchLines(extra) {
-    const used = new Set(doc.features.filter((f) => f.type === 'extrude' && !f.hidden).map((f) => f.sketch));
+    const used = new Set(doc.features.filter((f) => !f.hidden && ['extrude', 'loft', 'sweep'].includes(f.type)).flatMap((f) => (f.type === 'loft' ? f.sketches || [] : f.type === 'sweep' ? [f.profile, f.path] : [f.sketch])));
     const list = [];
     for (const sk of doc.features) {
       if (sk.type !== 'sketch' || sk.hidden) continue;
@@ -110,7 +112,7 @@ async function main() {
   function deleteFeature(id) {
     const f = doc.features.find((x) => x.id === id);
     if (!f) return;
-    const deps = doc.features.filter((x) => (f.type === 'sketch' && x.type === 'extrude' && x.sketch === id) || (x.src && x.src.feat === id));
+    const deps = doc.features.filter((x) => (f.type === 'sketch' && ((x.type === 'extrude' && x.sketch === id) || (x.type === 'loft' && (x.sketches || []).includes(id)) || (x.type === 'sweep' && (x.profile === id || x.path === id)))) || (x.src && x.src.feat === id));
     if (deps.length && !confirm('Utilisé par : ' + deps.map((d) => d.name).join(', ') + '. Les supprimer aussi ?')) return;
     pushUndo();
     const gone = new Set([id, ...deps.map((d) => d.id)]);
@@ -193,9 +195,17 @@ async function main() {
     closePops(); hideFaceMenu();
     if (action !== 'sketch' && !res.bodies.length) { toast('Il faut d’abord une pièce : esquisse puis extrusion.'); return; }
     mode = 'pick'; pickAction = action;
-    const btns = action === 'sketch' ? [['Plateau (dessus)', () => beginSketch(basePlane('xy'))], ['Face avant', () => beginSketch(basePlane('xz'))], ['Côté droit', () => beginSketch(basePlane('yz'))]] : [];
+    const btns = action === 'sketch' ? [['Plateau (dessus)', () => beginSketch(basePlane('xy'))], ['Face avant', () => beginSketch(basePlane('xz'))], ['Côté droit', () => beginSketch(basePlane('yz'))], ['Plan en hauteur…', askHeight]] : [];
     if (action === 'shell') btns.push(['Coque fermée', () => { exitPick(); openShell(null, null); }]);
     setHint(PICK_HINT[action], [...btns, ['Annuler', exitPick]]);
+  }
+  function askHeight() {
+    const h = $('#hint');
+    h.innerHTML = '<span>Hauteur du plan (mm) :</span><input id="hgt" inputmode="decimal" value="20" style="width:70px;border-radius:8px;border:0;padding:4px 6px;font:inherit"><button class="btn sm" id="hgtOk">Dessiner</button><button class="btn sm" id="hgtNo">Annuler</button>';
+    const go = () => { const v = N(parseField($('#hgt').value), res.scope, NaN); if (!isFinite(v)) { toast('Hauteur invalide'); return; } const pl = basePlane('xy'); pl.o = [0, 0, v]; beginSketch(pl); };
+    $('#hgtOk').onclick = go; $('#hgtNo').onclick = exitPick;
+    $('#hgt').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    $('#hgt').focus(); $('#hgt').select();
   }
   function exitPick() { mode = 'model'; pickAction = null; setHint(''); viewer.clearHighlight(); viewer.setEdgeSel(null); updateWelcome(); }
 
@@ -248,6 +258,11 @@ async function main() {
     if (f.type === 'mirror') return openMirror(f.id);
     if (f.type === 'pattern') return openPattern(f.id);
     if (f.type === 'move') return openMove(f.id);
+    if (f.type === 'gen') return openGen(f.kind, f.id);
+    if (f.type === 'import') return openImport(f.id);
+    if (f.type === 'loft') return openLoft(f.id);
+    if (f.type === 'sweep') return openSweep(f.id);
+    if (f.type === 'smooth') return openSmooth(f.id);
   }
   // état de base pour une fonction modifiée : la pièce juste avant elle
   function baseRes(featId) { return featId ? rebuild(doc, { stopBefore: featId }) : null; }
@@ -325,6 +340,59 @@ async function main() {
     startDialog({ type: 'move', f, isNew: !featId });
   }
 
+  // assistants
+  function openGenPicker() {
+    if (mode === 'pick') exitPick();
+    if (mode !== 'model') return;
+    closePops(); hideFaceMenu();
+    dlg = { type: 'genpick', f: {} }; mode = 'dialog'; updateWelcome();
+    renderDlg();
+  }
+  function openGen(kind, featId) {
+    const f = featId ? clone(doc.features.find((x) => x.id === featId)) : { id: uid('g'), type: 'gen', name: '', kind, p: genDefaults(kind), at: [0, 0, 0] };
+    if (dlg && dlg.type === 'genpick') { dlg = null; mode = 'model'; }
+    startDialog({ type: 'gen', f, isNew: !featId });
+  }
+  // import STL / 3MF
+  async function importFile(file) {
+    try {
+      const buf = await file.arrayBuffer();
+      const objs = /\.3mf$/i.test(file.name) ? parse3MF(buf) : parseSTL(buf);
+      const base = file.name.replace(/\.(stl|3mf)$/i, '');
+      pushUndo();
+      const ids = [];
+      for (const o of objs) {
+        const f = { id: uid('i'), type: 'import', name: 'Import ' + ((doc.counters.import = (doc.counters.import || 0) + 1)), label: objs.length > 1 ? (o.name || base) : base, file: file.name, mesh: packMesh(o.verts, o.tris), scale: 100, center: true };
+        doc.features.push(f); ids.push(f.id);
+      }
+      selId = ids[ids.length - 1];
+      refresh({ fit: true });
+      const bad = ids.find((id) => res.status[id] && res.status[id].ok === false);
+      if (bad) toast(res.status[bad].msg, 9000);
+      else toast(objs.length > 1 ? objs.length + ' pièces importées' : 'Pièce importée : vous pouvez la percer, la couper, lui ajouter des formes…');
+      if (JSON.stringify(doc).length > 4e6) toast('Fichier lourd : pensez à « Enregistrer le projet », la sauvegarde automatique peut échouer.', 7000);
+    } catch (e) { toast('Import impossible : ' + e.message, 8000); }
+  }
+  function openImport(featId) { startDialog({ type: 'import', f: clone(doc.features.find((x) => x.id === featId)), isNew: false }); }
+  function userSketches(exclude) { return doc.features.filter((x) => x.type === 'sketch' && !x.auto && x.id !== exclude); }
+  function openLoft(featId) {
+    const sks = userSketches();
+    if (!featId && sks.length < 2) { toast('Le lissage relie au moins deux esquisses : par exemple une sur le plateau et une sur un « Plan en hauteur ».', 7000); return; }
+    const f = featId ? clone(doc.features.find((x) => x.id === featId)) : { id: uid('l'), type: 'loft', name: '', sketches: sks.slice(-2).map((x) => x.id), mode: 'new', smooth: true, body: res.active || undefined };
+    startDialog({ type: 'loft', f, isNew: !featId });
+  }
+  function openSweep(featId) {
+    const sks = userSketches();
+    if (!featId && sks.length < 2) { toast('Le balayage demande deux esquisses : un profil fermé et un chemin (lignes, arcs…).', 7000); return; }
+    const f = featId ? clone(doc.features.find((x) => x.id === featId)) : { id: uid('w'), type: 'sweep', name: '', profile: sks[sks.length - 1].id, path: sks[sks.length - 2].id, mode: 'new', body: res.active || undefined };
+    startDialog({ type: 'sweep', f, isNew: !featId });
+  }
+  function openSmooth(featId) {
+    if (!featId && !res.bodies.length) { toast('Il faut d’abord une pièce.'); return; }
+    const f = featId ? clone(doc.features.find((x) => x.id === featId)) : { id: uid('a'), type: 'smooth', name: '', r: 1, inner: false, kind: 'fillet', body: res.active };
+    startDialog({ type: 'smooth', f, isNew: !featId });
+  }
+
   // construction de formulaires
   const segH = (k, v, opts) => `<div class="seg" data-seg="${k}">${opts.map(([o, l]) => `<button data-v="${o}" class="${v === o ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const numH = (k, label, v, extra = '') => `<label class="fld"><span>${label}</span><input type="text" data-k="${k}" value="${esc(fmt(v, 4))}" inputmode="decimal" autocomplete="off" ${extra}></label>`;
@@ -389,6 +457,35 @@ async function main() {
         + `<div class="row3">${numH('rx', 'Rot. X (°)', f.rx)}${numH('ry', 'Rot. Y (°)', f.ry)}${numH('rz', 'Rot. Z (°)', f.rz)}</div>`
         + `<div class="zones"><span>${f.face ? 'Posée à plat sur une face' : 'Poser à plat : touchez la face qui ira sur le plateau'}</span><span class="grow"></span>${f.face ? '<button class="btn xs" data-e="clear">Annuler</button>' : ''}</div>`
         + `<div class="chkrow">${chkH('drop', 'Poser sur le plateau (Z=0)', f.drop)}${chkH('copy', 'Garder l’original (copie)', f.copy)}</div>` + foot();
+    } else if (d.type === 'genpick') {
+      h = head('magic', 'Assistants') + '<div class="gentiles">' + Object.entries(GENS).map(([k, g]) => `<button class="gtile" data-gen="${k}">${ic(g.icon, 26)}<span>${g.label}</span></button>`).join('') + '</div>'
+        + '<div class="note">La pièce créée reste modifiable : touchez-la dans l’historique pour changer ses cotes.</div>';
+    } else if (d.type === 'gen') {
+      const g = GENS[f.kind];
+      h = head('magic', g.label) + '<div class="genform">' + g.fields.map(([k, label, dv, opts]) => {
+        const v = f.p[k] ?? dv;
+        if (opts && typeof dv === 'string') return `<label class="fld"><span>${label}</span><select data-gk="${k}">${opts.map(([o, l]) => `<option value="${o}" ${String(v) === String(o) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+        if (opts) return `<label class="fld"><span>${label}</span><select data-gk="${k}" data-num>${opts.map(([o, l]) => `<option value="${o}" ${+v === +o ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+        return `<label class="fld"><span>${label}</span><input type="text" data-gk="${k}" value="${esc(fmt(v, 4))}" inputmode="decimal" autocomplete="off"></label>`;
+      }).join('') + '</div>' + foot(d.isNew ? 'Créer' : 'OK');
+    } else if (d.type === 'import') {
+      h = head('import', 'Pièce importée') + `<div class="note">${esc(f.file || '')}</div><label class="fld"><span>Nom</span><input type="text" data-k="label" value="${esc(f.label || '')}"></label>` + numH('scale', 'Échelle (%)', f.scale)
+        + chkH('center', 'Centrer et poser sur le plateau', f.center !== false) + foot();
+    } else if (d.type === 'loft' || d.type === 'sweep') {
+      const sks = userSketches(), opt = (v) => sks.map((x) => `<option value="${x.id}" ${x.id === v ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+      const modes = segH('mode', f.mode, [['new', 'Nouvelle pièce'], ['join', 'Ajouter'], ['cut', 'Couper']]) + (f.mode !== 'new' && res.bodies.length > 1 ? bodySel('body', f.body) : '');
+      if (d.type === 'loft') {
+        h = head('loft', 'Lissage') + '<div class="note">Relie des contours fermés dessinés à différentes hauteurs (ex. un carré en bas, un cercle en haut).</div>'
+          + f.sketches.map((id, i) => `<div class="lsrow"><label class="fld"><span>Section ${i + 1}</span><select data-ls="${i}">${opt(id)}</select></label>${f.sketches.length > 2 ? `<button class="ib danger" data-lx="${i}" title="Retirer">${ic('trash', 16)}</button>` : ''}</div>`).join('')
+          + `<button class="btn sm" data-la>${ic('plus', 16)}<span>Ajouter une section</span></button>` + modes + (f.sketches.length > 2 ? chkH('smooth', 'Transitions arrondies', f.smooth !== false) : '') + foot();
+      } else {
+        h = head('sweep', 'Balayage') + '<div class="note">Fait glisser un contour fermé (profil) le long d’un trait (chemin). Dessinez le profil sur un plan perpendiculaire au début du chemin, autour de son point de départ.</div>'
+          + `<label class="fld"><span>Profil (contour fermé)</span><select data-k="profile">${opt(f.profile)}</select></label><label class="fld"><span>Chemin</span><select data-k="path">${opt(f.path)}</select></label>` + modes + foot();
+      }
+    } else if (d.type === 'smooth') {
+      h = head('roundall', 'Arrondir toute la pièce') + (res.bodies.length > 1 ? bodySel('body', f.body) : '') + segH('kind', f.kind || 'fillet', [['fillet', 'Arrondi'], ['chamfer', 'Chanfrein']])
+        + numH('r', (f.kind === 'chamfer' ? 'Distance' : 'Rayon') + ' (mm)', f.r) + chkH('inner', 'Aussi les angles creux', f.inner)
+        + '<div class="note">Toutes les arêtes vives d’un coup. Pour quelques arêtes seulement, utilisez Congé.</div>' + foot();
     }
     el.innerHTML = h;
     bindDlg();
@@ -412,6 +509,12 @@ async function main() {
       else { f[k] = v; if (k === 'mode' && v !== 'cut') f.through = false; if (k === 'mode' && v === 'new') delete f.body; else if (k === 'mode' && !f.body) f.body = res.active; }
       renderDlg(); preview();
     }));
+    $$('[data-gen]', el).forEach((b) => b.addEventListener('click', () => openGen(b.dataset.gen)));
+    $$('[data-gk]', el).forEach((i) => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { f.p[i.dataset.gk] = i.tagName === 'SELECT' ? (i.hasAttribute('data-num') ? +i.value : i.value) : parseField(i.value); previewSoon(); }));
+    $$('[data-ls]', el).forEach((sl) => sl.addEventListener('change', () => { f.sketches[+sl.dataset.ls] = sl.value; preview(); }));
+    $$('[data-lx]', el).forEach((b) => b.addEventListener('click', () => { f.sketches.splice(+b.dataset.lx, 1); renderDlg(); preview(); }));
+    const la = $('[data-la]', el);
+    if (la) la.addEventListener('click', () => { const s2 = userSketches().find((x) => !f.sketches.includes(x.id)); if (!s2) { toast('Dessinez d’abord une autre esquisse (par ex. sur un « Plan en hauteur »)'); return; } f.sketches.push(s2.id); renderDlg(); preview(); });
     const src = $('[data-src]', el);
     if (src) src.addEventListener('change', () => { const [t, id] = src.value.split(':'); f.src = t === 'f' ? { feat: id } : { body: id }; renderDlg(); preview(); });
     $$('[data-z]', el).forEach((b) => b.addEventListener('click', () => {
@@ -441,7 +544,7 @@ async function main() {
   function previewSoon() { clearTimeout(prevTimer); prevTimer = setTimeout(preview, dlg && dlg.type === 'shell' ? 300 : 90); }
   function preview() {
     clearTimeout(prevTimer);
-    if (!dlg) return;
+    if (!dlg || dlg.type === 'genpick') return;
     const d = dlg, f = d.f;
     const d2 = draftDoc();
     if (prevRes) prevRes.dispose();
@@ -500,7 +603,7 @@ async function main() {
     $('#dlg').hidden = true;
     viewer.setGhost(null); viewer.setRegions(null); viewer.setArrow(null); viewer.setEdgeSel(null);
   }
-  function dlgCancel() { closeDlg(); refresh(); }
+  function dlgCancel() { if (dlg && dlg.type === 'genpick') { $('#dlg').hidden = true; dlg = null; mode = 'model'; return; } closeDlg(); refresh(); }
   function dlgOK() {
     const d = dlg, f = d.f;
     if (d.type === 'fillet' && !f.edges.length) { toast('Touchez au moins une arête'); return; }
@@ -510,7 +613,19 @@ async function main() {
       else if (d.type === 'hole') f.name = counterName('hole', 'Trou');
       else if (d.type === 'pull') f.name = counterName('pull', 'Tirer');
       else if (d.type === 'fillet') f.name = counterName(f.kind, f.kind === 'chamfer' ? 'Chanfrein' : 'Congé');
-      else f.name = counterName(d.type, { shell: 'Coque', mirror: 'Miroir', pattern: 'Réseau', move: 'Déplacement' }[d.type]);
+      else if (d.type === 'gen') {
+        f.name = counterName('gen_' + f.kind, GENS[f.kind].label.replace(/\s*\(.*\)$/, ''));
+        // placer à côté des pièces existantes
+        const others = res.bodies.filter((b) => !b.hidden);
+        if (others.length && prevRes) {
+          const mine = prevRes.bodies.filter((b) => b.id.startsWith(f.id + '_'));
+          if (mine.length) {
+            const mx = Math.max(...others.map((b) => b.solid.boundingBox().max[0])), mn = Math.min(...mine.map((b) => b.solid.boundingBox().min[0]));
+            f.at = [Math.round(mx + 10 - mn), 0, 0];
+          }
+        }
+      }
+      else f.name = counterName(d.type, { shell: 'Coque', mirror: 'Miroir', pattern: 'Réseau', move: 'Déplacement', loft: 'Lissage', sweep: 'Balayage', smooth: 'Arrondi global' }[d.type]);
       if (d.sk) { d.sk.name = f.name + ' (esquisse)'; doc.features.push(clone(d.sk)); }
       doc.features.push(clone(f));
     } else {
@@ -689,6 +804,11 @@ async function main() {
     else if (t === 'mirror') openMirror();
     else if (t === 'pattern') openPattern();
     else if (t === 'move') openMove();
+    else if (t === 'gen') openGenPicker();
+    else if (t === 'import') $('#fileMesh').click();
+    else if (t === 'loft') openLoft();
+    else if (t === 'sweep') openSweep();
+    else if (t === 'smooth') openSmooth();
   });
   $('#views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; if (b.dataset.v === 'fit') viewer.fit(); else viewer.setView(b.dataset.v); });
   $('#timeline').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (c) { e.stopPropagation(); if (mode === 'model') featPop(c.dataset.id, c); } });
@@ -696,6 +816,7 @@ async function main() {
   $('#bUndo').onclick = undo; $('#bRedo').onclick = redo; $('#bTheme').onclick = cycleTheme; $('#bMenu').onclick = (e) => { e.stopPropagation(); menu(); };
   $('#bSide').onclick = () => { if (matchMedia('(max-width: 820px)').matches) document.body.classList.toggle('sidemobile'); else { document.body.classList.toggle('noside'); setTimeout(() => viewer.resize(), 30); } };
   $('#docName').addEventListener('change', (e) => { pushUndo(); doc.name = e.target.value.trim() || 'Sans titre'; refresh(); });
+  $('#fileMesh').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; });
   $('#fileProj').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) f.text().then(loadProject); e.target.value = ''; });
   $('#wStart').onclick = () => { $('#welcome').dataset.forced = ''; welcomeOff = true; $('#welcome').hidden = true; enterPick('sketch'); };
   $('#wEx').onclick = () => { $('#welcome').dataset.forced = ''; loadExample(); };

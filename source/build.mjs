@@ -12,7 +12,7 @@ try { apple = 'data:image/png;base64,' + fs.readFileSync(new URL('assets/apple-1
 const { ic } = await import('./src/icons.js');
 let html = R('src/index.html');
 const rep = { __CSS__: css, __LOGO__: logo, __FAVICON__: favicon, __APPLE_ICON__: apple };
-for (const [k, v] of Object.entries({ UNDO: 'undo', REDO: 'redo', MENU: 'menu', PANEL: 'panel', SKETCH: 'sketch', EXTRUDE: 'extrude', REVOLVE: 'revolve', HOLE: 'hole', PULL: 'pull', FILLET3: 'fillet3', CHAMFER3: 'chamfer3', SHELL: 'shell', MIRROR3: 'mirror3', PATTERN: 'pattern', MOVE: 'move' })) rep['__IC_' + k + '__'] = ic(v, 22);
+for (const [k, v] of Object.entries({ UNDO: 'undo', REDO: 'redo', MENU: 'menu', PANEL: 'panel', SKETCH: 'sketch', EXTRUDE: 'extrude', REVOLVE: 'revolve', HOLE: 'hole', PULL: 'pull', FILLET3: 'fillet3', CHAMFER3: 'chamfer3', SHELL: 'shell', MIRROR3: 'mirror3', PATTERN: 'pattern', MOVE: 'move', MAGIC: 'magic', IMPORT: 'import', LOFT: 'loft', SWEEP: 'sweep', ROUNDALL: 'roundall' })) rep['__IC_' + k + '__'] = ic(v, 22);
 for (const [k, v] of Object.entries(rep)) html = html.split(k).join(v);
 html = html.replace('__JS__', () => js);
 fs.mkdirSync('dist', { recursive: true });

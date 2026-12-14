@@ -25,7 +25,7 @@ export function buildSystem(sk, scope = {}, opts = {}) {
       ir.set(e.id, x.length); x.push(Math.max(1e-6, +e.r || 1)); w.push(1);
     }
   }
-  if (opts.drag) for (const id of opts.drag) { const i = ix.get(id); if (i != null) { w[i] = 1e-4; w[i + 1] = 1e-4; } }
+  if (opts.drag) for (const id of opts.drag) { const i = ix.get(id); if (i != null) { w[i] = 1e4; w[i + 1] = 1e4; } }
   const fixedVal = (id) => {
     if (VIRTUAL_PTS[id]) return VIRTUAL_PTS[id];
     const e = E.get(id);

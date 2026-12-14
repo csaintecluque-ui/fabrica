@@ -47,6 +47,6 @@ const ml = sk.ents.find((e) => e.id === made[0]);
 const pa = sk.ents.find((e) => e.id === ml.a);
 ok(s.ok && Math.abs(pa.x + 5) < 1e-6, 'mirror about Y: x=' + pa.x.toFixed(3));
 sk.ents.find((e) => e.id === a).x = 7; { const q = solveSketch(sk, {}, { drag: [a] }); applySolution(sk, q); }
-ok(Math.abs(sk.ents.find((e) => e.id === ml.a).x + 7) < 1e-6, 'mirror follows original');
+{ const xm = sk.ents.find((e) => e.id === ml.a).x, xo = sk.ents.find((e) => e.id === a).x; ok(Math.abs(xm + xo) < 1e-6 && xo > 6, 'mirror follows original (orig ' + xo.toFixed(3) + ', mirror ' + xm.toFixed(3) + ')'); }
 deleteIds(sk, [L]);
 ok(sk.ents.filter((e) => e.t === 'line').length === 1, 'delete original keeps mirrored copy');

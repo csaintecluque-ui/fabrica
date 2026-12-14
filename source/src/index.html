@@ -37,21 +37,28 @@
             <li><b>Extruder</b> : touchez les zones fermées à extruder, tirez la flèche. Ajouter, couper ou créer une <b>nouvelle pièce</b>.</li>
             <li>Touchez une <b>face</b> (esquisse, trou, tirer, coque) ou une <b>arête</b> (congé, chanfrein).</li>
             <li>Les cotes acceptent des <b>formules</b> (<i>largeur/2 + 3</i>) via le panneau Paramètres.</li>
+            <li><b>Assistants</b> : boîte à couvercle, vis et écrou, charnière, engrenage… en quelques cotes. <b>Importer</b> un STL ou 3MF pour le modifier.</li>
             <li><b>Exporter en 3MF</b> : chaque pièce arrive séparément dans OrcaSlicer.</li>
           </ol>
           <div class="btns"><button id="wStart" class="btn primary">Dessiner une esquisse</button><button id="wEx" class="btn">Voir l'exemple</button><button id="wClose" class="btn">Fermer</button></div>
         </div>
       </div>
       <div id="tools" class="float">
+        <button class="tb hl" data-t="gen" title="Pièces toutes faites : boîte, vis, charnière, engrenage…">__IC_MAGIC__<span>Assistants</span></button>
+        <button class="tb" data-t="import" title="Importer un STL ou un 3MF">__IC_IMPORT__<span>Importer</span></button>
+        <span class="tsep"></span>
         <button class="tb" data-t="sketch" title="Nouvelle esquisse">__IC_SKETCH__<span>Esquisse</span></button>
         <button class="tb" data-t="extrude" title="Extruder une esquisse">__IC_EXTRUDE__<span>Extruder</span></button>
         <button class="tb" data-t="revolve" title="Révolution autour d'un axe">__IC_REVOLVE__<span>Révolution</span></button>
+        <button class="tb" data-t="loft" title="Relier des contours à différentes hauteurs">__IC_LOFT__<span>Lissage</span></button>
+        <button class="tb" data-t="sweep" title="Faire glisser un profil le long d'un chemin">__IC_SWEEP__<span>Balayage</span></button>
         <button class="tb" data-t="pull" title="Tirer ou enfoncer une face">__IC_PULL__<span>Tirer</span></button>
         <button class="tb" data-t="hole" title="Percer un trou dans une face">__IC_HOLE__<span>Trou</span></button>
         <span class="tsep"></span>
         <button class="tb" data-t="fillet" title="Arrondir des arêtes">__IC_FILLET3__<span>Congé</span></button>
         <button class="tb" data-t="chamfer" title="Biseauter des arêtes">__IC_CHAMFER3__<span>Chanfrein</span></button>
         <button class="tb" data-t="shell" title="Évider en gardant une paroi">__IC_SHELL__<span>Coque</span></button>
+        <button class="tb" data-t="smooth" title="Arrondir toutes les arêtes de la pièce">__IC_ROUNDALL__<span>Arrondir tout</span></button>
         <span class="tsep"></span>
         <button class="tb" data-t="mirror" title="Copie symétrique">__IC_MIRROR3__<span>Miroir</span></button>
         <button class="tb" data-t="pattern" title="Répéter en réseau">__IC_PATTERN__<span>Réseau</span></button>
@@ -72,6 +79,7 @@
 </div>
 <div id="toast" hidden></div>
 <input type="file" id="fileProj" accept=".json,application/json" hidden>
+<input type="file" id="fileMesh" accept=".stl,.3mf,model/stl,model/3mf" hidden>
 <script type="module">__JS__</script>
 </body>
 </html>

@@ -1,5 +1,9 @@
 // Icônes en trait (viewBox 24), couleur héritée du texte
 const P = {
+  import: '<path d="M12 3v12M7.5 10.5L12 15l4.5-4.5"/><path d="M4 15v4.5h16V15"/>',
+  loft: '<rect x="5" y="16" width="14" height="4" rx="1"/><ellipse cx="12" cy="5" rx="4" ry="1.8"/><path d="M5 16l3-11M19 16l-3-11"/>',
+  sweep: '<path d="M4 19c4 0 4-12 9-12s5 8 7 8" stroke-dasharray="2.5 2"/><circle cx="4.5" cy="18" r="2.5"/><circle cx="19" cy="15" r="2.5"/>',
+  roundall: '<rect x="4" y="4" width="16" height="16" rx="6"/><path d="M8 4.5a4 4 0 0 0-3.5 3.5" stroke-width="2.6"/>',
   line: '<path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/>',
   arc: '<path d="M4 18A9 9 0 0 1 20 13"/><circle cx="4" cy="18" r="1.5"/><circle cx="20" cy="13" r="1.5"/><circle cx="11" cy="8.6" r="1.2"/>',
   rectc: '<rect x="4" y="6" width="16" height="12" rx="1.5"/><path d="M12 10.5v3M10.5 12h3"/>',
@@ -74,7 +78,7 @@ const P = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   chevron: '<path d="M8 10l4 4 4-4"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/>',
-  magic: '<path d="M5 19L19 5"/><path d="M15 5l4 4"/>',
+  magic: '<path d="M5 19L16 8"/><path d="M14 6l4 4"/><path d="M18 3v3M16.5 4.5h3M6 5v2.5M4.75 6.25h2.5M19 15v2.5M17.75 16.25h2.5"/>',
 };
 
 export function ic(name, size = 20) {

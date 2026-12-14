@@ -202,3 +202,22 @@ export function edgeChainsForPick(solid, sel) {
   const ch = growChain(edges, ed);
   return { pts: [...ch.used].map((q) => [q.A, q.B]), convex: ch.convex };
 }
+
+// Arrondit (ou chanfreine) toutes les arêtes vives d'un corps ; inner = aussi les angles creux
+export function filletAll(solid, r, inner = false, kind = 'fillet') {
+  if (!(r > 0)) throw new Error('Rayon invalide');
+  const { edges, V } = meshEdges(solid);
+  if (!edges.length) throw new Error('Aucune arête vive sur ce corps');
+  const taken = new Set(), cutters = [], fillers = [];
+  for (const ed of edges) {
+    if (taken.has(ed) || (!ed.convex && !inner)) continue;
+    const ch = growChain(edges, ed);
+    for (const q of ch.used) taken.add(q);
+    (ch.convex ? cutters : fillers).push(chainTool(ch, V, r, kind));
+  }
+  let out = solid;
+  if (cutters.length) { const u = M.Manifold.union(cutters); out = out.subtract(u); u.delete(); }
+  if (fillers.length) { const u = M.Manifold.union(fillers); const o2 = out.add(u); if (out !== solid) out.delete(); out = o2; u.delete(); }
+  for (const o of [...cutters, ...fillers]) o.delete();
+  return out === solid ? solid.translate([0, 0, 0]) : out;
+}
