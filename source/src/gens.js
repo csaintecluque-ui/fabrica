@@ -90,7 +90,8 @@ export const GENS = {
     label: 'Tiroirs et caisson', icon: 'g_drawer', cat: 'store', desc: 'Petit meuble à tiroirs coulissants',
     fields: [['W', 'Largeur d’un tiroir (mm)', 80], ['D', 'Profondeur (mm)', 100], ['H', 'Hauteur d’un tiroir (mm)', 35], ['n', 'Nombre de tiroirs', 2],
       ['wall', 'Paroi (mm)', 1.6], ['gap', 'Jeu (mm)', 0.4, null, null, 'zero'], ['handle', 'Prise', 'pull', [['pull', 'Poignée'], ['notch', 'Encoche'], ['none', 'Aucune']]],
-      ['orient', 'Caisson', 'print', [['print', 'Couché (prêt à imprimer)'], ['use', 'Debout (comme posé)']]]],
+      ['layout', 'Disposition', 'apart', [['apart', 'Tiroirs à côté (pour imprimer)'], ['inside', 'Tiroirs rangés (aperçu du meuble)']]],
+      ['orient', 'Caisson', 'use', [['use', 'Debout'], ['print', 'Couché sur le dos (plus facile à imprimer)']], { k: 'layout', in: ['apart'] }]],
   },
   vase: {
     label: 'Vase / pot torsadé', icon: 'g_vase', cat: 'deco', desc: 'Rond, polygone, étoile ou fleur, avec torsion',
@@ -158,6 +159,57 @@ export const GENS = {
     label: 'Test de jeu (calibrage)', icon: 'g_tol', cat: 'fun', desc: 'Trouvez le bon « Jeu » pour votre imprimante',
     fields: [['d', 'Diamètre des tiges (mm)', 8], ['gaps', 'Jeux à tester (mm, séparés par ;)', '0,1 ; 0,2 ; 0,3 ; 0,4 ; 0,5', 'text'], ['h', 'Hauteur des tiges (mm)', 10], ['t', 'Épaisseur de la plaque (mm)', 4]],
     note: 'Imprimez, puis essayez chaque tige : le plus petit jeu qui rentre sans forcer est la valeur à mettre dans les champs « Jeu » des autres assistants.',
+  },
+  jar: {
+    label: 'Pot à couvercle vissé', icon: 'g_jar', cat: 'store', desc: 'Filetage imprimé, couvercle moleté',
+    fields: [['D', 'Diamètre extérieur (mm)', 60], ['H', 'Hauteur du pot (mm)', 50], ['lidH', 'Hauteur du couvercle (mm)', 14], ['wall', 'Paroi (mm)', 2], ['floor', 'Fond (mm)', 2],
+      ['P', 'Pas du filetage (mm)', 3], ['gap', 'Jeu (mm)', 0.4, null, null, 'zero'], ['grip', 'Couvercle', 'knurl', [['knurl', 'Moleté'], ['smooth', 'Lisse']]]],
+  },
+  holder: {
+    label: 'Range-piles / porte-outils', icon: 'g_holder', cat: 'store', desc: 'AA, AAA, 18650, piles boutons, crayons…',
+    fields: [['item', 'Pour ranger', 'aa', [['aa', 'Piles AA'], ['aaa', 'Piles AAA'], ['18650', 'Accus 18650'], ['cr2032', 'Piles boutons CR2032'], ['pen', 'Crayons / stylos'], ['custom', 'Trous sur mesure']]],
+      ['nx', 'Colonnes', 5], ['ny', 'Rangées', 2], ['d', 'Diamètre des trous (mm)', 12, null, { k: 'item', in: ['custom'] }], ['depth', 'Profondeur des trous (mm)', 20, null, { k: 'item', in: ['custom'] }],
+      ['wall', 'Paroi entre les trous (mm)', 1.6], ['r', 'Rayon des coins (mm)', 3, null, null, 'zero']],
+  },
+  handle: {
+    label: 'Poignée de meuble', icon: 'g_handle', cat: 'fix', desc: 'Arche ou barre, entraxe standard',
+    fields: [['L', 'Entraxe des vis (mm)', 96, [[64, '64 mm'], [96, '96 mm'], [128, '128 mm'], [160, '160 mm'], [192, '192 mm']]], ['h', 'Hauteur (mm)', 30], ['w', 'Largeur (mm)', 12], ['t', 'Épaisseur (mm)', 8],
+      ['style', 'Forme', 'arch', [['arch', 'Arche arrondie'], ['bar', 'Barre droite']]], ['fix', 'Fixation', 'tap', [['tap', 'Trou pour vis M4 (vissée dans le plastique)'], ['nut', 'Écrou M4 prisonnier']]]],
+  },
+  foot: {
+    label: 'Pied / patin de meuble', icon: 'g_foot', cat: 'fix', desc: 'Rond ou carré, vis fraisée ou tige filetée',
+    fields: [['shape', 'Forme', 'round', [['round', 'Rond'], ['square', 'Carré']]], ['D', 'Largeur au sol (mm)', 32], ['D2', 'Largeur en haut (mm)', 26], ['H', 'Hauteur (mm)', 15],
+      ['screw', 'Fixation', 'cs', [['cs', 'Vis fraisée traversante'], ['insert', 'Tige filetée / insert (trou borgne)'], ['none', 'Aucune (à coller)']]], ['dh', 'Diamètre de la vis (mm)', 4.5, null, { k: 'screw', in: ['cs', 'insert'] }],
+      ['pad', 'Logement de feutrine (mm, 0 = aucun)', 0, null, null, 'zero']],
+  },
+  cap: {
+    label: 'Embout de tube', icon: 'g_cap', cat: 'fix', desc: 'Bouchon à ailettes, tube rond ou carré',
+    fields: [['shape', 'Tube', 'round', [['round', 'Rond'], ['square', 'Carré']]], ['D', 'Dimension extérieure du tube (mm)', 25], ['d', 'Dimension intérieure du tube (mm)', 21],
+      ['t', 'Épaisseur du chapeau (mm)', 3], ['L', 'Longueur d’insertion (mm)', 12], ['fins', 'Ailettes de maintien', 'yes', [['yes', 'Oui'], ['no', 'Non']]]],
+  },
+  clamp: {
+    label: 'Bride de tube', icon: 'g_clamp', cat: 'fix', desc: 'Fixe un tube ou un câble au mur',
+    fields: [['d', 'Diamètre du tube (mm)', 20], ['w', 'Largeur (mm)', 12], ['t', 'Épaisseur (mm)', 3], ['n', 'Pattes', 2, [[1, 'Une patte'], [2, 'Deux pattes']]], ['dh', 'Diamètre des vis (mm)', 4]],
+  },
+  pulley: {
+    label: 'Poulie GT2', icon: 'g_pulley', cat: 'mech', desc: 'Pour courroie crantée de 6 ou 9 mm',
+    fields: [['n', 'Nombre de dents', 20], ['belt', 'Largeur de courroie (mm)', 6, [[6, '6 mm'], [9, '9 mm']]], ['bore', 'Alésage (mm)', 5], ['hub', 'Hauteur du moyeu (mm, 0 = aucun)', 7, null, null, 'zero'],
+      ['hubD', 'Diamètre du moyeu (mm)', 16], ['flange', 'Flasques', 'yes', [['yes', 'Oui'], ['no', 'Non']]], ['screw', 'Vis de pression M3 dans le moyeu', 'yes', [['yes', 'Oui'], ['no', 'Non']]]],
+  },
+  rack: {
+    label: 'Crémaillère', icon: 'g_rack', cat: 'mech', desc: 'S’engrène avec l’assistant Engrenage',
+    fields: [['m', 'Module (comme l’engrenage)', 2], ['L', 'Longueur (mm)', 80], ['w', 'Épaisseur (mm)', 8], ['h', 'Hauteur sous les dents (mm)', 6], ['pa', 'Angle de pression (°)', 20], ['gap', 'Jeu (mm)', 0.15, null, null, 'zero'],
+      ['holes', 'Trous de fixation', 2, [[0, 'Aucun'], [2, '2'], [3, '3']]]],
+  },
+  bagclip: {
+    label: 'Pince à sac', icon: 'g_bagclip', cat: 'deco', desc: 'Tige + clip coulissant, ferme sachets et paquets',
+    fields: [['L', 'Longueur (mm)', 100], ['d', 'Diamètre de la tige (mm)', 8], ['t', 'Épaisseur du clip (mm)', 2], ['bag', 'Épaisseur du sac (mm)', 0.3, null, null, 'zero']],
+  },
+  litho: {
+    label: 'Lithophane (photo)', icon: 'g_litho', cat: 'deco', desc: 'Votre photo apparaît à contre-jour',
+    fields: [['img', 'Photo', null, 'image'], ['W', 'Largeur (mm)', 100], ['tmin', 'Épaisseur la plus fine (mm)', 0.8], ['tmax', 'Épaisseur la plus forte (mm)', 3], ['border', 'Cadre (mm)', 3, null, null, 'zero'],
+      ['shape', 'Forme', 'curved', [['curved', 'Courbée (tient debout)'], ['flat', 'Plate avec socle']]], ['res', 'Finesse', 0.4, [[0.5, 'Rapide (0,5 mm)'], [0.4, 'Normale (0,4 mm)'], [0.3, 'Fine (0,3 mm)']]]],
+    note: 'À imprimer debout, en blanc, remplissage 100 %. Sans photo, une image d’exemple est utilisée.',
   },
 };
 export const GEN_CATS = [['store', 'Rangement'], ['fix', 'Fixation'], ['mech', 'Mécanique'], ['deco', 'Maison & déco'], ['fun', 'Jeux & réglages']];
@@ -419,9 +471,13 @@ function genDrawer(p, T, keep) {
   const Wi = W + 2 * g, Hi = H + 2 * g, Di = D + g, Wc = Wi + 2 * w, Hc = n * Hi + (n + 1) * w, Dc = Di + w;
   let c = box(T, -Wc / 2, Wc / 2, -Dc / 2, Dc / 2, 0, Hc);
   for (let i = 0; i < n; i++) { const z0 = w + i * (Hi + w); c = T(c.subtract(box(T, -Wi / 2, Wi / 2, -Dc / 2 - 1, -Dc / 2 + Di, z0, z0 + Hi))); }
-  if (p.orient !== 'use') c = T(T(c.rotate([-90, 0, 0])).translate([0, 0, Dc / 2]));
+  const inside = p.layout === 'inside';
+  if (!inside && p.orient === 'print') c = T(T(c.rotate([-90, 0, 0])).translate([0, 0, Dc / 2]));
   const out = [['Caisson', keep(c)]];
-  for (let i = 0; i < n; i++) out.push(['Tiroir ' + (i + 1), keep(T(drawer().translate([Wc / 2 + 12 + W / 2 + i * (W + 10), 0, 0])))]);
+  for (let i = 0; i < n; i++) {
+    const pos = inside ? [0, -Dc / 2 + D / 2, w + i * (Hi + w) + g] : [Wc / 2 + 12 + W / 2 + i * (W + 10), 0, 0];
+    out.push(['Tiroir ' + (i + 1), keep(T(drawer().translate(pos)))]);
+  }
   return out;
 }
 // prisme : profil (y, z) étiré de x0 à x1
@@ -725,6 +781,264 @@ function genTolerance(p, T, keep) {
   return [['Plaque de test', keep(plate)], ['Tiges', keep(T(M.Manifold.union(pegs)))]];
 }
 
+// profil (u, v) étiré le long de X : u → Y, v → Z
+const alongX = (T, cs, L) => T(T(M.Manifold.extrude(cs, L)).rotate([90, 0, 90]));
+const knurlCS = (T, R) => {
+  const nk = Math.max(12, Math.round((Math.PI * 2 * R) / 2.4)), pts = [];
+  for (let i = 0; i < 2 * nk; i++) { const a = (Math.PI * i) / nk, rr = i % 2 ? R - 0.9 : R; pts.push([rr * Math.cos(a), rr * Math.sin(a)]); }
+  return poly(T, pts);
+};
+
+// ---------- pot à couvercle vissé ----------
+function genJar(p, T, keep) {
+  const { D, H, lidH, wall: w, floor: fl, P, gap: g } = p, Ro = D / 2;
+  if (P < 0.8 || P > 8) throw new Error('Pas entre 0,8 et 8 mm');
+  const dep = 0.6134 * P * 0.85, lw = Math.max(w, 1.6), lt = 2;
+  const rs = Ro - lw - g / 2, ri = rs - dep - w, hn = lidH - lt - 0.5;
+  if (ri < 3) throw new Error('Diamètre trop petit pour ce pas et cette paroi');
+  if (hn < P * 1.5) throw new Error('Couvercle trop bas pour ce pas');
+  if (H - hn < fl + 4) throw new Error('Pot trop bas');
+  const zn = H - hn, ci = Ro - w;
+  // corps + col fileté
+  let body = cylZ(T, Ro, zn, 0, 128);
+  const c = dep * 1.2;
+  let thread = T(threadSolid(rs, P, zn - 0.01, H, dep));
+  thread = T(thread.intersect(T(M.Manifold.union([T(M.Manifold.cylinder(c, rs + 1, rs - dep, 128).translate([0, 0, H - c])), cylZ(T, rs + 1, H - c - zn + 0.02, zn - 0.01, 128)]))));
+  body = T(body.add(thread));
+  // cavité : large dans le corps, épaule à 45°, étroite dans le col
+  const s45 = Math.max(0, ci - ri);
+  const zs = Math.max(fl + 0.5, zn - s45 - 0.01);
+  const cav = T(M.Manifold.union([cylZ(T, ci, zs - fl, fl, 128), T(M.Manifold.cylinder(s45 + 0.02, ci, ri, 128).translate([0, 0, zs - 0.01])), cylZ(T, ri, H - zs - s45 + 1, zs + s45 - 0.01, 128)]));
+  body = T(body.subtract(cav));
+  // couvercle, construit en place puis retourné pour l'impression
+  const rl = rs + g / 2;
+  const outer = p.grip === 'knurl' ? T(M.Manifold.extrude(knurlCS(T, Ro), hn + 0.5 + lt)) : cylZ(T, Ro, hn + 0.5 + lt, 0, 128);
+  let lid = T(outer.translate([0, 0, zn]));
+  const tool = T(T(threadSolid(rl, P, zn - P, H + 0.5 + P, dep)).add(cylZ(T, rl - dep + 0.001, hn + 0.5 + 2 * P, zn - P, 128)));
+  const inner = T(tool.intersect(cylZ(T, rl + 1, hn + 0.5 + 0.01, zn - 0.01, 128)));
+  lid = T(lid.subtract(inner));
+  lid = T(lid.subtract(T(M.Manifold.cylinder(dep * 1.2, rl + 0.4, rl - dep, 128).translate([0, 0, zn - 0.01]))));
+  lid = T(T(T(lid.rotate([180, 0, 0])).translate([0, 0, H + 0.5 + lt])).translate([D + 10, 0, 0]));
+  return [['Pot', keep(body)], ['Couvercle', keep(lid)]];
+}
+
+// ---------- range-piles / porte-outils ----------
+const HOLDERS = { aa: [15.1, 22, 'Range-piles AA'], aaa: [11.1, 20, 'Range-piles AAA'], '18650': [19, 28, 'Range-accus 18650'], pen: [9.5, 45, 'Pot à crayons'] };
+function genHolder(p, T, keep) {
+  const nx = Math.max(1, Math.min(30, Math.round(p.nx))), ny = Math.max(1, Math.min(30, Math.round(p.ny))), w = p.wall, fl = 1.6;
+  let holes = [], L, W, H, name;
+  if (p.item === 'cr2032') {
+    const sw = 3.6, sl = 20.8, dep = 12;
+    L = nx * (sw + w + 1) + w + 1; W = ny * (sl + w) + w; H = dep + fl; name = 'Range-piles boutons';
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const x = -L / 2 + w + 0.5 + (sw + w + 1) * i + sw / 2 + 0.5, y = -W / 2 + w + (sl + w) * j + sl / 2;
+      holes.push(T(T(M.Manifold.cube([sw, sl, dep + 1], true)).translate([x, y, fl + (dep + 1) / 2])));
+      holes.push(T(rod(T, [x - 5, y, H + 2], [x + 5, y, H + 2], sl * 0.38, 48)));
+    }
+  } else {
+    const [d, dep, nm] = p.item === 'custom' ? [p.d, p.depth, 'Porte-outils'] : HOLDERS[p.item];
+    const pitch = d + w;
+    L = nx * pitch + w; W = ny * pitch + w; H = dep + fl; name = nm;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) holes.push(cylZ(T, d / 2, dep + 1, fl, 64).translate([-L / 2 + w + pitch * i + d / 2, -W / 2 + w + pitch * j + d / 2, 0]));
+    holes = holes.map((h) => T(h));
+  }
+  let b = T(M.Manifold.extrude(rrect(T, L, W, p.r), H));
+  b = T(b.subtract(T(M.Manifold.union(holes))));
+  return [[name, keep(b)]];
+}
+
+// ---------- poignée ----------
+function genHandle(p, T, keep) {
+  const { L, h, w, t } = p, fw = Math.max(t * 1.3, 10);
+  if (h < t + 6) throw new Error('Poignée trop basse pour cette épaisseur');
+  const r = p.style === 'arch' ? Math.min(h - 0.5, L / 2) * 0.95 : t * 0.7;
+  const outer = rrect(T, L + fw, 2 * h, r), inner = rrect(T, L - fw, 2 * (h - t), Math.max(r - t, 0.5));
+  let cs = T(T(outer.subtract(inner)).intersect(T(M.CrossSection.square([L * 2, h + 1]).translate([-L, 0]))));
+  cs = soften(T, cs, 0, 0.8);
+  let hd = slabZ(T, cs, w);
+  for (const x of [-L / 2, L / 2]) {
+    hd = T(hd.subtract(rod(T, [x, -1, w / 2], [x, Math.min(h - t * 0.35, 14), w / 2], 1.7, 32)));
+    if (p.fix === 'nut') hd = T(hd.subtract(rod(T, [x, -0.01, w / 2], [x, 3.6, w / 2], 7.3 / Math.sqrt(3), 6)));
+  }
+  return [['Poignée ' + L + ' mm', keep(hd)]];
+}
+
+// ---------- pied / patin ----------
+function genFoot(p, T, keep) {
+  const { D, D2, H, dh } = p, k = D2 / D;
+  let f = p.shape === 'square' ? T(M.Manifold.extrude(rrect(T, D, D, D * 0.12), H, 0, 0, [k, k])) : T(M.Manifold.cylinder(H, D / 2, D2 / 2, 128));
+  if (p.pad > 0) f = T(f.subtract(cylZ(T, Math.min(p.pad, D - 3) / 2, 1.6, -0.01, 96)));
+  const z0 = p.pad > 0 ? 1.6 : 0;
+  if (p.screw === 'cs') {
+    f = T(f.subtract(cylZ(T, dh / 2 + 0.15, H + 2, -1, 48)));
+    f = T(f.subtract(T(M.Manifold.cylinder(dh * 0.6, dh + 0.3, dh / 2 + 0.15, 48).translate([0, 0, z0 - 0.01]))));
+    if (z0 > 0) f = T(f.subtract(cylZ(T, dh + 0.3, z0 + 0.02, -0.01, 48)));
+  } else if (p.screw === 'insert') f = T(f.subtract(cylZ(T, dh / 2 + 0.1, H - 3 + 0.01, 3, 48)));
+  return [['Pied', keep(f)]];
+}
+
+// ---------- embout de tube ----------
+function genCap(p, T, keep) {
+  const { D, d, t, L } = p, sq = p.shape === 'square';
+  if (d >= D) throw new Error('L’intérieur doit être plus petit que l’extérieur');
+  const sect = (s) => (sq ? rrect(T, s, s, Math.min(1.5, s / 6)) : circ(T, s / 2, 128));
+  // chapeau avec bord chanfreiné (posé côté chapeau sur le plateau)
+  const c = Math.min(1, t / 3);
+  let cap = T(T(M.Manifold.extrude(sect(D), t - c)).add(T(T(M.Manifold.extrude(sect(D), c, 0, 0, [(D - 2 * c) / D, (D - 2 * c) / D])).translate([0, 0, t - c]))));
+  cap = T(cap.rotate([180, 0, 0]).translate([0, 0, t]));
+  const ins = d - 0.2, wall = Math.max(1.6, d * 0.1);
+  let plug = T(T(M.Manifold.extrude(sect(p.fins === 'yes' ? ins - 0.8 : ins), L)).translate([0, 0, t - 0.01]));
+  if (p.fins === 'yes') {
+    const nf = Math.max(1, Math.floor((L - 1) / 3.5));
+    for (let i = 0; i < nf; i++) {
+      const z = t + 0.5 + i * 3.5, s0 = (ins + 0.7) / (ins - 0.8);
+      plug = T(plug.add(T(T(M.Manifold.extrude(sect(ins - 0.8), 3, 0, 0, [1 / s0, 1 / s0])).scale([s0, s0, 1])).translate([0, 0, z])));
+    }
+  }
+  if (d - 2 * wall > 3) plug = T(plug.subtract(T(T(M.Manifold.extrude(sect(d - 2 * wall - 0.8), L + 1)).translate([0, 0, t + 0.8]))));
+  return [['Embout', keep(T(cap.add(plug)))]];
+}
+
+// ---------- bride de tube ----------
+function genClamp(p, T, keep) {
+  const { d, w, t, dh } = p, r = d / 2 + 0.2, n = Math.round(p.n) === 1 ? 1 : 2;
+  const tab = r + t + dh * 1.4 + 1.5;
+  const ring = T(T(circ(T, r + t, 128).subtract(circ(T, r, 128))).translate([0, r]));
+  const half = T(M.CrossSection.square([1e3, 1e3]).translate([-500, 0]));
+  const tabs = T(T(M.CrossSection.square([n === 2 ? 2 * tab : tab + r, t]).translate([n === 2 ? -tab : -r, 0])).subtract(T(circ(T, r, 128).translate([0, r]))));
+  let cs = soften(T, T(T(ring.add(tabs)).intersect(half)), t * 0.6);
+  cs = T(cs.subtract(T(circ(T, r, 128).translate([0, r]))));
+  let c = slabZ(T, cs, w);
+  for (const sx of n === 2 ? [-1, 1] : [1]) {
+    const x = sx * (r + t + dh * 0.7 + 0.75);
+    c = T(c.subtract(rod(T, [x, -1, w / 2], [x, t + 1, w / 2], dh / 2 + 0.15, 32)));
+    c = T(c.subtract(rod(T, [x, t - dh * 0.5, w / 2], [x, t + 0.02, w / 2], dh / 2 + 0.15, 32, dh + 0.2)));
+  }
+  return [['Bride Ø' + fmtN(d), keep(c)]];
+}
+
+// ---------- poulie GT2 ----------
+function genPulley(p, T, keep) {
+  const n = Math.round(p.n), belt = p.belt, bore = p.bore;
+  if (n < 10 || n > 120) throw new Error('Entre 10 et 120 dents');
+  const PD = (n * 2) / Math.PI, Ro = PD / 2 - 0.254, hb = belt + 1;
+  const gaps = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n, cs = Math.cos(a), sn = Math.sin(a);
+    gaps.push(T(M.CrossSection.hull([T(circ(T, 0.555, 24).translate([(Ro - 0.195) * cs, (Ro - 0.195) * sn])), T(circ(T, 0.7, 24).translate([(Ro + 0.4) * cs, (Ro + 0.4) * sn]))])));
+  }
+  const teeth = T(circ(T, Ro, 4 * n).subtract(unionCS(T, gaps)));
+  const hub = p.hub > 0 ? p.hub : 0, hubR = Math.max(p.hubD / 2, bore / 2 + 3);
+  const fl = p.flange === 'yes', ft = 1, fo = 1.5;
+  const parts = [];
+  let z = 0;
+  if (hub) { parts.push(cylZ(T, hubR, hub + 0.01, 0, 96)); z = hub; }
+  if (fl) { parts.push(cylZ(T, Ro + fo, ft + 0.01, z, 96)); z += ft; }
+  parts.push(T(T(M.Manifold.extrude(teeth, hb + 0.02)).translate([0, 0, z ? z - 0.01 : 0])));
+  z += hb;
+  if (fl) { parts.push(T(M.Manifold.cylinder(fo + 0.02, Ro - 0.6, Ro + fo, 96).translate([0, 0, z - 0.01]))); parts.push(cylZ(T, Ro + fo, 0.6, z + fo, 96)); z += fo + 0.6; }
+  let pu = T(M.Manifold.union(parts));
+  pu = T(pu.subtract(cylZ(T, bore / 2 + 0.1, z + 2, -1, 64)));
+  if (hub && p.screw === 'yes') pu = T(pu.subtract(rod(T, [0, 0, hub / 2], [hubR + 1, 0, hub / 2], 1.45, 24)));
+  return [['Poulie GT2 ' + n + ' dents', keep(pu)]];
+}
+
+// ---------- crémaillère ----------
+function genRack(p, T, keep) {
+  const { m, L, w, h, gap } = p, a = (p.pa * Math.PI) / 180, pitch = Math.PI * m, pl = h + 1.25 * m;
+  const s = (pitch / 2 - gap) / 2, ta = Math.tan(a), nt = Math.floor(L / pitch);
+  if (nt < 1) throw new Error('Trop court pour ce module');
+  const parts = [T(M.CrossSection.square([L, pl - 1.25 * m]))];
+  for (let i = 0; i < nt; i++) {
+    const x = (L - nt * pitch) / 2 + pitch * (i + 0.5), y0 = pl - 1.25 * m - 0.01, y1 = pl + m, b0 = s + 1.25 * m * ta, b1 = Math.max(0.1, s - m * ta);
+    parts.push(poly(T, [[x - b0, y0], [x + b0, y0], [x + b1, y1], [x - b1, y1]]));
+  }
+  let cs = T(unionCS(T, parts).intersect(T(M.CrossSection.square([L, pl + m + 1]))));
+  let r = T(T(M.Manifold.extrude(cs, w)).translate([-L / 2, 0, 0]));
+  const nh = Math.round(p.holes), dh = 3.4;
+  if (nh && h >= dh + 2.4) for (let i = 0; i < nh; i++) { const x = -L / 2 + (L * (i + 0.5)) / nh; r = T(r.subtract(rod(T, [x, -1, w / 2], [x, h * 0.75, w / 2], dh / 2, 32))); }
+  return [['Crémaillère module ' + fmtN(m), keep(r)]];
+}
+
+// ---------- pince à sac ----------
+function genBagclip(p, T, keep) {
+  const { L, d, t, bag } = p, r = d / 2, flat = r * 0.25;
+  const rodCS = T(circ(T, r, 64).intersect(T(M.CrossSection.square([d + 2, d + 2]).translate([-r - 1, -r + flat]))));
+  const rodS = T(T(alongX(T, rodCS, L)).translate([-L / 2, 0, r - flat]));
+  const ri = r + bag + 0.15, ro = ri + t, open = 2 * r * 0.72;
+  let ccs = T(T(circ(T, ro, 96).subtract(circ(T, ri, 96))).subtract(T(M.CrossSection.square([open, ro + 1]).translate([-open / 2, 0]))));
+  ccs = T(ccs.intersect(T(M.CrossSection.square([2 * ro + 2, 2 * ro]).translate([-ro - 1, -ro + flat * 0.6]))));
+  ccs = soften(T, ccs, 0, 0.3);
+  let clip = T(T(alongX(T, ccs, L - 4)).translate([-L / 2 + 2, 2 * ro + 8, ro - flat * 0.6]));
+  // poignée : petite languette au bout pour tirer le clip
+  clip = T(clip.add(T(box(T, L / 2 - 2, L / 2 + 4, 2 * ro + 8 - ro * 0.7, 2 * ro + 8 + ro * 0.7, 0, 2))));
+  return [['Tige', keep(rodS)], ['Clip', keep(clip)]];
+}
+
+// ---------- lithophane ----------
+function b64ToBytes(s) {
+  if (typeof atob === 'function') { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  return Uint8Array.from(Buffer.from(s, 'base64'));
+}
+// image d'exemple : coucher de soleil sur les montagnes (luminosité 0..1)
+function demoLum(u, v) {
+  const sky = 0.35 + 0.55 * v;
+  const sun = Math.hypot(u - 0.66, v - 0.58) < 0.12 ? 1 : 0;
+  const glow = Math.max(0, 1 - Math.hypot(u - 0.66, v - 0.58) / 0.35) * 0.25;
+  const m1 = 0.38 + 0.12 * Math.sin(u * 7.5) + 0.06 * Math.sin(u * 19 + 1), m2 = 0.22 + 0.08 * Math.sin(u * 11 + 2) + 0.04 * Math.sin(u * 31);
+  if (v < m2) return 0.08;
+  if (v < m1) return 0.28 + 0.1 * Math.sin(u * 40) * Math.sin(v * 30);
+  return Math.min(1, sky + glow + sun);
+}
+function genLitho(p, T, keep) {
+  const { W, tmin, tmax, border: bd } = p, res = Math.max(0.25, +p.res || 0.4);
+  if (tmax <= tmin) throw new Error('L’épaisseur forte doit dépasser la fine');
+  let iw = 4, ih = 3, px = null;
+  if (p.img && p.img.d) { iw = p.img.w; ih = p.img.h; px = b64ToBytes(p.img.d); }
+  const Hm = (W * ih) / iw;
+  const nx = Math.min(400, Math.max(8, Math.round(W / res) + 1)), nz = Math.min(400, Math.max(8, Math.round(Hm / res) + 1));
+  const lum = (u, v) => {
+    if (!px) return demoLum(u, v);
+    const x = u * (iw - 1), y = (1 - v) * (ih - 1), x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(iw - 1, x0 + 1), y1 = Math.min(ih - 1, y0 + 1), fx = x - x0, fy = y - y0;
+    const g = (a, b) => px[b * iw + a] / 255;
+    return (g(x0, y0) * (1 - fx) + g(x1, y0) * fx) * (1 - fy) + (g(x0, y1) * (1 - fx) + g(x1, y1) * fx) * fy;
+  };
+  const curved = p.shape === 'curved', Rc = W / (Math.PI * 0.55);
+  const place = (x, y, z) => {
+    if (!curved) return [x - W / 2, y, z];
+    const th = (x - W / 2) / Rc, rr = Rc - y;
+    return [rr * Math.sin(th), Rc - rr * Math.cos(th), z];
+  };
+  const verts = [], tris = [];
+  const F = (i, k) => i * nz + k, B = (i, k) => nx * nz + i * nz + k;
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) verts.push(place((W * i) / (nx - 1), 0, (Hm * k) / (nz - 1)));
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+    const x = (W * i) / (nx - 1), z = (Hm * k) / (nz - 1);
+    const inFrame = x < bd || x > W - bd || z < bd || z > Hm - bd;
+    const t = inFrame ? tmax : tmin + (1 - Math.max(0, Math.min(1, lum(x / W, z / Hm)))) * (tmax - tmin);
+    verts.push(place(x, -t, z));
+  }
+  for (let i = 0; i < nx - 1; i++) for (let k = 0; k < nz - 1; k++) {
+    tris.push([F(i, k), F(i + 1, k), F(i + 1, k + 1)], [F(i, k), F(i + 1, k + 1), F(i, k + 1)]);
+    tris.push([B(i, k), B(i + 1, k + 1), B(i + 1, k)], [B(i, k), B(i, k + 1), B(i + 1, k + 1)]);
+  }
+  const top = nz - 1, R = nx - 1;
+  for (let i = 0; i < nx - 1; i++) {
+    tris.push([F(i + 1, 0), F(i, 0), B(i, 0)], [F(i + 1, 0), B(i, 0), B(i + 1, 0)]);
+    tris.push([F(i, top), F(i + 1, top), B(i + 1, top)], [F(i, top), B(i + 1, top), B(i, top)]);
+  }
+  for (let k = 0; k < nz - 1; k++) {
+    tris.push([F(0, k), F(0, k + 1), B(0, k + 1)], [F(0, k), B(0, k + 1), B(0, k)]);
+    tris.push([F(R, k + 1), F(R, k), B(R, k)], [F(R, k + 1), B(R, k), B(R, k + 1)]);
+  }
+  let lit = T(meshSolid(verts, tris));
+  if (!curved) {
+    const foot = box(T, -W / 2, W / 2, -tmax - 8, 8, 0, 3);
+    lit = T(T(lit.translate([0, 0, 3])).add(foot));
+  }
+  return [['Lithophane', keep(lit)]];
+}
+
 // Construit les pièces d'un assistant : [[nom, Manifold], ...] (l'appelant libère)
 export function buildGen(kind, raw, scope) {
   const def = GENS[kind];
@@ -732,7 +1046,8 @@ export function buildGen(kind, raw, scope) {
   const p = {};
   for (const [k, , dv, opts] of def.fields) {
     const v = raw[k] ?? dv;
-    if (opts === 'text') p[k] = String(v ?? '');
+    if (opts === 'image') p[k] = v || null;
+    else if (opts === 'text') p[k] = String(v ?? '');
     else if (opts && typeof dv === 'string') p[k] = v;
     else if (k === 'P' && (v === '' || v == null)) p[k] = 0;
     else { const n = N(v, scope, NaN); if (!isFinite(n)) throw new Error('Valeur invalide : ' + def.fields.find((f) => f[0] === k)[1]); p[k] = n; }
@@ -744,7 +1059,7 @@ export function buildGen(kind, raw, scope) {
   }
   const { T, keep, free } = arena();
   try {
-    const f = { box: genBox, screw: genScrew, hinge: genHinge, gear: genGear, spacer: genSpacer, bracket: genBracket, bin: genBin, drawer: genDrawer, vase: genVase, sign: genSign, stand: genStand, honey: genHoney, hook: genHook, clip: genClip, knob: genKnob, spring: genSpring, pipe: genPipe, dice: genDice, tolerance: genTolerance }[kind];
+    const f = { box: genBox, screw: genScrew, hinge: genHinge, gear: genGear, spacer: genSpacer, bracket: genBracket, bin: genBin, drawer: genDrawer, vase: genVase, sign: genSign, stand: genStand, honey: genHoney, hook: genHook, clip: genClip, knob: genKnob, spring: genSpring, pipe: genPipe, dice: genDice, tolerance: genTolerance, jar: genJar, holder: genHolder, handle: genHandle, foot: genFoot, cap: genCap, clamp: genClamp, pulley: genPulley, rack: genRack, bagclip: genBagclip, litho: genLitho }[kind];
     return f(p, T, keep);
   } finally { free(); }
 }

@@ -27,7 +27,7 @@ async function main() {
   let doc = newDoc();
   let res = null;
   let selId = null, mode = 'model', pickAction = null, dlg = null, editing = null, prevRes = null, welcomeOff = false;
-  let selBody = null, clip = null, bdrag = null, zdrag = 0;
+  let selBody = null, clip = null, bdrag = null, zdrag = 0, rotMode = false;
   const undoStack = [], redoStack = [];
   let saveTimer = 0, quotaWarned = false;
 
@@ -368,13 +368,30 @@ async function main() {
     if (dlg && dlg.type === 'genpick') { dlg = null; mode = 'model'; }
     startDialog({ type: 'gen', f, isNew: !featId });
   }
+  // photo -> niveaux de gris réduits (stockés dans le projet)
+  async function imageToGray(file, max) {
+    let bmp;
+    try { bmp = await createImageBitmap(file); }
+    catch (e) {
+      bmp = await new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ko(new Error('format non reconnu')); im.src = URL.createObjectURL(file); });
+    }
+    const sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const w = Math.max(2, Math.round(bmp.width * sc)), h = Math.max(2, Math.round(bmp.height * sc));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d'); ctx.drawImage(bmp, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    let bin = '';
+    for (let i = 0; i < w * h; i++) bin += String.fromCharCode(Math.round(0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2]));
+    return { w, h, d: btoa(bin) };
+  }
   function syncGenFields() {
     if (!dlg || dlg.type !== 'gen') return;
     const g = GENS[dlg.f.kind], p = { ...genDefaults(dlg.f.kind), ...dlg.f.p };
     for (const fl of g.fields) { const el = $(`#dlg [data-gf="${fl[0]}"]`); if (el) el.hidden = !genFieldOn(fl, p, g.fields); }
   }
   // vignettes 3D des assistants (calculées une fois, gardées dans le navigateur)
-  const THUMB_V = 'fabrica-thumbs-1';
+  const THUMB_V = 'fabrica-thumbs-2';
+  try { localStorage.removeItem('fabrica-thumbs-1'); } catch (e) { /* */ }
   const thumbs = new Map(Object.entries((() => { try { return JSON.parse(localStorage.getItem(THUMB_V) || '{}'); } catch (e) { return {}; } })()));
   let thumbBusy = false;
   function loadThumbs() {
@@ -513,6 +530,7 @@ async function main() {
       const g = GENS[f.kind];
       h = head('magic', g.label) + (g.note ? `<div class="note">${g.note}</div>` : '') + '<div class="genform">' + g.fields.map(([k, label, dv, opts]) => {
         const v = f.p[k] ?? dv;
+        if (opts === 'image') return `<div class="fld wide imgfld" data-gf="${k}"><span>${label}</span><div class="imgrow">${v && v.d ? `<canvas data-imgprev="${k}"></canvas>` : '<em>Image d’exemple</em>'}<button class="btn sm" data-imgpick="${k}">${ic('import', 16)}<span>${v && v.d ? 'Changer' : 'Choisir une photo…'}</span></button>${v && v.d ? `<button class="btn sm" data-imgclear="${k}">Retirer</button>` : ''}</div></div>`;
         if (opts === 'text') return `<label class="fld wide" data-gf="${k}"><span>${label}</span><input type="text" data-gk="${k}" data-str value="${esc(v)}" autocomplete="off"></label>`;
         if (opts && typeof dv === 'string') return `<label class="fld" data-gf="${k}"><span>${label}</span><select data-gk="${k}">${opts.map(([o, l]) => `<option value="${o}" ${String(v) === String(o) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
         if (opts) return `<label class="fld" data-gf="${k}"><span>${label}</span><select data-gk="${k}" data-num>${opts.map(([o, l]) => `<option value="${o}" ${+v === +o ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
@@ -562,6 +580,29 @@ async function main() {
     $$('[data-gen]', el).forEach((b) => b.addEventListener('click', () => openGen(b.dataset.gen)));
     $$('[data-gk]', el).forEach((i) => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { f.p[i.dataset.gk] = i.hasAttribute('data-str') ? i.value : i.tagName === 'SELECT' ? (i.hasAttribute('data-num') ? +i.value : i.value) : parseField(i.value); syncGenFields(); previewSoon(); }));
     syncGenFields();
+    $$('[data-imgpick]', el).forEach((b) => b.addEventListener('click', () => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*';
+      inp.onchange = async () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        try { f.p[b.dataset.imgpick] = await imageToGray(file, 420); renderDlg(); previewSoon(); }
+        catch (e) { toast('Image illisible : ' + e.message, 6000); }
+      };
+      inp.click();
+    }));
+    $$('[data-imgclear]', el).forEach((b) => b.addEventListener('click', () => { f.p[b.dataset.imgclear] = null; renderDlg(); previewSoon(); }));
+    $$('[data-imgprev]', el).forEach((cv) => {
+      const im = f.p[cv.dataset.imgprev];
+      if (!im || !im.d) return;
+      const bin = atob(im.d), sc = Math.min(1, 96 / Math.max(im.w, im.h));
+      const tmp = document.createElement('canvas'); tmp.width = im.w; tmp.height = im.h;
+      const ctx = tmp.getContext('2d'), id = ctx.createImageData(im.w, im.h);
+      for (let i = 0; i < im.w * im.h; i++) { const g = bin.charCodeAt(i); id.data[4 * i] = id.data[4 * i + 1] = id.data[4 * i + 2] = g; id.data[4 * i + 3] = 255; }
+      ctx.putImageData(id, 0, 0);
+      cv.width = Math.round(im.w * sc); cv.height = Math.round(im.h * sc);
+      cv.getContext('2d').drawImage(tmp, 0, 0, cv.width, cv.height);
+    });
     const gs = $('[data-gs]', el);
     if (gs) {
       gs.addEventListener('input', () => {
@@ -746,9 +787,11 @@ async function main() {
   const r2 = (v) => Math.round(v * 100) / 100;
   function applyBodySel() {
     if (selBody && !res.bodies.some((b) => b.id === selBody && !b.hidden)) selBody = null;
+    if (!selBody) rotMode = false;
     viewer.selectBody(mode === 'model' ? selBody : null);
     renderBodyBar();
-    if (mode === 'model' && selBody) showZArrow(); else if (mode === 'model') viewer.setArrow(null);
+    if (mode === 'model' && selBody && rotMode) { viewer.setArrow(null); showRotGizmo(); }
+    else { viewer.setRotGizmo(null); if (mode === 'model' && selBody) showZArrow(); else if (mode === 'model') viewer.setArrow(null); }
   }
   function selectBody(id) { selBody = id; applyBodySel(); }
   function renderBodyBar() {
@@ -757,8 +800,15 @@ async function main() {
     const b = res.bodies.find((q) => q.id === selBody);
     el.hidden = false;
     const B = (act, icon, label, title) => `<button class="tb" data-b="${act}" title="${title || label}">${ic(icon, 20)}<span>${label}</span></button>`;
+    if (rotMode) {
+      el.innerHTML = `<div class="bb-name"><b><span class="dot" style="background:${b.color}"></span>${esc(b.name)}</b><small>Tirez un anneau : crans de 15° (Maj = libre)</small></div><div class="bb-btns">`
+        + B('rx', 'rotx', 'X +90°', 'Basculer de 90° autour de X (rouge)') + B('ry', 'roty', 'Y +90°', 'Basculer de 90° autour de Y (vert)') + B('rz', 'rot90', 'Z +90°', 'Tourner de 90° autour de Z (bleu)')
+        + B('lay', 'floor', 'Sur une face', 'Touchez la face qui doit aller sur le plateau') + B('rotend', 'check', 'Terminé') + '</div>';
+      $$('[data-b]', el).forEach((x) => x.addEventListener('click', () => bodyAction(x.dataset.b)));
+      return;
+    }
     el.innerHTML = `<div class="bb-name"><b><span class="dot" style="background:${b.color}"></span>${esc(b.name)}</b><small>Glissez la pièce · flèche bleue = hauteur</small></div><div class="bb-btns">`
-      + B('copy', 'copy', 'Copier', 'Copier (Ctrl+C)') + B('paste', 'paste', 'Coller', 'Coller (Ctrl+V)') + B('rot', 'rot90', 'Pivoter', 'Pivoter de 90° (autour de Z)') + B('floor', 'floor', 'Au sol', 'Poser sur le plateau')
+      + B('copy', 'copy', 'Copier', 'Copier (Ctrl+C)') + B('paste', 'paste', 'Coller', 'Coller (Ctrl+V)') + B('rot', 'rot90', 'Pivoter', 'Faire pivoter / mettre debout') + B('floor', 'floor', 'Au sol', 'Poser sur le plateau')
       + B('join', 'merge', 'Fusionner', 'Fusionner avec une autre pièce') + B('cut', 'subtract', 'Soustraire', 'Retirer une autre pièce de celle-ci')
       + B('hide', 'eyeoff', 'Masquer') + B('del', 'trash', 'Supprimer', 'Supprimer la pièce (Suppr)') + B('x', 'close', '', 'Désélectionner') + '</div>';
     $$('[data-b]', el).forEach((x) => x.addEventListener('click', () => bodyAction(x.dataset.b)));
@@ -769,7 +819,15 @@ async function main() {
     if (a === 'x') { selectBody(null); return; }
     if (a === 'copy') { clip = id; toast('Pièce copiée — Ctrl+V ou « Coller » pour la dupliquer', 2200); return; }
     if (a === 'paste') return pasteBody();
-    if (a === 'rot') return commitMove(id, [0, 0, 0], { rz: 90 });
+    if (a === 'rot') { rotMode = true; applyBodySel(); return; }
+    if (a === 'rotend') { rotMode = false; applyBodySel(); return; }
+    if (a === 'rx' || a === 'ry' || a === 'rz') return commitRotate(id, { rx: 0, ry: 1, rz: 2 }[a], 90);
+    if (a === 'lay') {
+      mode = 'pick'; pickAction = 'layface'; hideFaceMenu(); viewer.setRotGizmo(null);
+      setHint('Touchez la face de « ' + bodyName(id) + ' » qui doit reposer sur le plateau.', [['Annuler', exitPick]]);
+      renderBodyBar();
+      return;
+    }
     if (a === 'floor') { const bb = viewer.bodyBounds(id); if (bb) commitMove(id, [0, 0, -bb.min[2]]); return; }
     if (a === 'hide') { pushUndo(); doc.bodies = doc.bodies || {}; (doc.bodies[id] = doc.bodies[id] || {}).hidden = true; selBody = null; refresh(); toast('Pièce masquée : réaffichez-la depuis le panneau (œil)'); return; }
     if (a === 'del') { pushUndo(); doc.features.push({ id: uid('x'), type: 'remove', name: counterName('remove', 'Suppression'), body: id }); selBody = null; refresh(); return; }
@@ -799,6 +857,33 @@ async function main() {
       last.tx = r2(last.tx + d[0]); last.ty = r2(last.ty + d[1]); last.tz = r2(last.tz + d[2]);
     } else doc.features.push({ id: uid('v'), type: 'move', name: counterName('move', extra.rz ? 'Rotation' : 'Déplacement'), body: id, tx: r2(d[0]), ty: r2(d[1]), tz: r2(d[2]), rx: 0, ry: 0, rz: extra.rz || 0, drop: false, copy: false });
     refresh();
+  }
+  // rotation d'une pièce autour de son centre ; une pièce posée reste posée
+  function commitRotate(id, axis, deg) {
+    deg = ((deg % 360) + 360) % 360;
+    if (!deg) { applyBodySel(); return; }
+    const bb = viewer.bodyBounds(id), onPlate = !!bb && Math.abs(bb.min[2]) < 0.05;
+    const key = ['rx', 'ry', 'rz'][axis], num = (v) => (typeof v === 'number' ? v : NaN);
+    pushUndo();
+    const last = doc.features[doc.features.length - 1];
+    const others = ['rx', 'ry', 'rz'].filter((k) => k !== key);
+    if (last && last.type === 'move' && last.body === id && !last.copy && !last.face && last.rot && others.every((k) => !num(last[k])) && isFinite(num(last[key])) && !!last.drop === onPlate && [last.tx, last.ty, last.tz].every((v) => !num(v))) {
+      last[key] = (((num(last[key]) + deg) % 360) + 360) % 360;
+      if (!last[key] && !last.drop) doc.features.pop();
+    } else doc.features.push({ id: uid('v'), type: 'move', name: counterName('rotate', 'Rotation'), body: id, tx: 0, ty: 0, tz: 0, rx: 0, ry: 0, rz: 0, [key]: deg, drop: onPlate, copy: false, rot: true });
+    refresh();
+  }
+  function showRotGizmo() {
+    const bb = viewer.bodyBounds(selBody);
+    if (!bb) { viewer.setRotGizmo(null); return; }
+    const c = [0, 1, 2].map((i) => (bb.min[i] + bb.max[i]) / 2);
+    const size = Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
+    const onPlate = Math.abs(bb.min[2]) < 0.05, id = selBody, names = ['X (rouge)', 'Y (vert)', 'Z (bleu)'];
+    viewer.setRotGizmo({
+      center: c, radius: Math.max(5, Math.min(size * 0.48, viewer.sceneScale() * 0.42)),
+      onDrag: (axis, deg) => { viewer.previewRotate(id, axis, deg, c, onPlate && axis !== 2); setHint('Rotation autour de ' + names[axis] + ' : ' + deg + '°'); },
+      onEnd: (axis, deg) => { setHint(''); if (deg) commitRotate(id, axis, deg); else applyBodySel(); },
+    });
   }
   function snapAxis(v, cands, tol) { let best = null; for (const c of cands) if (Math.abs(v - c) < tol && (best === null || Math.abs(v - c) < Math.abs(v - best))) best = c; return best; }
   function showZArrow() {
@@ -883,6 +968,17 @@ async function main() {
     const d = down; down = null;
     if (viewer.dragging || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7 || performance.now() - d.t > 700) return;
     if (mode === 'dialog') { dialogPick(e.clientX, e.clientY); return; }
+    if (mode === 'pick' && pickAction === 'layface') {
+      const hit = viewer.pick(e.clientX, e.clientY);
+      if (!hit || hit.body !== selBody) { toast('Touchez une face de la pièce sélectionnée'); return; }
+      const id = selBody;
+      exitPick();
+      pushUndo();
+      doc.features.push({ id: uid('v'), type: 'move', name: counterName('rotate', 'Rotation'), body: id, tx: 0, ty: 0, tz: 0, rx: 0, ry: 0, rz: 0, face: { n: hit.normal }, drop: true, copy: false });
+      refresh();
+      toast('Pièce posée sur cette face');
+      return;
+    }
     if (mode === 'pick' && pickAction && pickAction.startsWith('combine:')) {
       const h = viewer.hitBody(e.clientX, e.clientY);
       if (!h || h.body === selBody) { toast('Touchez une autre pièce'); return; }
@@ -911,6 +1007,8 @@ async function main() {
   function handleTap(e) {
     hideFaceMenu();
     const ed = viewer.pickEdge(e.clientX, e.clientY, 9);
+    if (ed && ed.body !== selBody) { viewer.clearHighlight(); viewer.setEdgeSel(null); selectBody(ed.body); return; }
+    if (ed && rotMode) return;
     if (ed) {
       viewer.clearHighlight();
       const b = res.bodies.find((q) => q.id === ed.body);
@@ -922,7 +1020,9 @@ async function main() {
     viewer.setEdgeSel(null);
     const hit = viewer.pick(e.clientX, e.clientY);
     if (!hit) { viewer.clearHighlight(); if (selBody) selectBody(null); return; }
-    if (selBody !== hit.body) selectBody(hit.body);
+    // 1er toucher : sélectionne la pièce ; toucher à nouveau une face : menu de la face
+    if (selBody !== hit.body) { viewer.clearHighlight(); selectBody(hit.body); return; }
+    if (rotMode) return;
     viewer.highlight(hit.tris, undefined, hit.body);
     faceHit = hit;
     showMenu(e.clientX, e.clientY, [['sketch', 'Esquisse ici', () => beginSketch(hit.plane, null, hit.body)], ['hole', 'Trou ici', () => openHole(hit)], ['pull', 'Tirer', () => openPull(hit)], ['shell', 'Coque', () => openShell(hit)]]);
@@ -1036,7 +1136,7 @@ async function main() {
       else if (e.key.toLowerCase() === 'v' && mode === 'model') { e.preventDefault(); pasteBody(); }
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && mode === 'model' && selBody) { e.preventDefault(); bodyAction('del'); }
-    if (e.key === 'Escape') { if (mode === 'pick') exitPick(); else if (mode === 'dialog') dlgCancel(); else { closePops(); hideFaceMenu(); viewer.clearHighlight(); viewer.setEdgeSel(null); selectBody(null); } }
+    if (e.key === 'Escape') { if (mode === 'pick') exitPick(); else if (mode === 'dialog') dlgCancel(); else if (rotMode) { rotMode = false; applyBodySel(); } else { closePops(); hideFaceMenu(); viewer.clearHighlight(); viewer.setEdgeSel(null); selectBody(null); } }
     if (e.key === 'Enter' && mode === 'dialog' && !/^(select|textarea)$/i.test(e.target.tagName)) { const ok = $('#dlg [data-d="ok"]'); if (ok && !ok.disabled) { setTimeout(dlgOK, 120); } }
   });
 

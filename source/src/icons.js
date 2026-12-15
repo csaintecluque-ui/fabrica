@@ -1,5 +1,17 @@
 // Icônes en trait (viewBox 24), couleur héritée du texte
 const P = {
+  g_jar: '<path d="M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z"/><rect x="6" y="3" width="12" height="4" rx="1"/><path d="M8 5h8"/>',
+  g_holder: '<rect x="3" y="9" width="18" height="11" rx="2"/><path d="M7 9V4M12 9V3M17 9V5"/><circle cx="7" cy="14" r="1.5"/><circle cx="12" cy="14" r="1.5"/><circle cx="17" cy="14" r="1.5"/>',
+  g_handle: '<path d="M4 18V12a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v6"/><path d="M8 18v-5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v5"/><path d="M3 18h6M15 18h6"/>',
+  g_foot: '<path d="M6 6h12l-2 13H8z"/><path d="M12 3v7"/><path d="M4 21h16"/>',
+  g_cap: '<rect x="4" y="15" width="16" height="4" rx="1"/><path d="M7 15V5h10v10"/><path d="M6 8h12M6 11h12"/>',
+  g_clamp: '<path d="M3 18h5v-2a4 4 0 0 1 8 0v2h5"/><circle cx="12" cy="15" r="2.5"/><path d="M5 18v2M19 18v2"/>',
+  g_pulley: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
+  g_rack: '<path d="M3 18h18v-4H3z"/><path d="M4 14l1-4h2l1 4M10 14l1-4h2l1 4M16 14l1-4h2l1 4"/>',
+  g_bagclip: '<rect x="3" y="10" width="18" height="4" rx="2"/><path d="M4 8a4 4 0 0 1 0 8M5 7h15a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5"/>',
+  g_litho: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="15.5" cy="9" r="2"/><path d="M3 17l5-5 4 4 3-3 6 6"/>',
+  rotx: '<ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M16 9.5l.2 3.3 2.6-2"/><path d="M3 12h18"/>',
+  roty: '<ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M14.5 16l-3 .2 2 2.6"/><path d="M12 3v18"/>',
   g_box: '<path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M3 6h18v4H3z"/>',
   g_screw: '<path d="M7 3h10l-1.5 4h-7z"/><path d="M10 7v13l2 1.5 2-1.5V7M10 10l4 1.5M10 13l4 1.5M10 16l4 1.5"/>',
   g_hinge: '<rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/><path d="M10 7h4M10 12h4M10 17h4"/>',

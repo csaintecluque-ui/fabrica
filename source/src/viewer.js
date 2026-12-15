@@ -32,7 +32,7 @@ export class Viewer {
     const key = new THREE.DirectionalLight(0xffffff, 1.35); key.position.set(0.5, 0.7, 1.2); this.camera.add(key);
     const fill = new THREE.DirectionalLight(0xffffff, 0.35); fill.position.set(-1, -0.3, 0.2); this.camera.add(fill);
     this.groups = {};
-    for (const k of ['plate', 'model', 'sketch', 'region', 'ghost', 'hi', 'edgesel', 'arrow']) { this.groups[k] = new THREE.Group(); this.scene.add(this.groups[k]); }
+    for (const k of ['plate', 'model', 'sketch', 'region', 'ghost', 'hi', 'edgesel', 'arrow', 'rot']) { this.groups[k] = new THREE.Group(); this.scene.add(this.groups[k]); }
     this.plateSize = [230, 230];
     this.items = [];
     this.raycaster = new THREE.Raycaster();
@@ -42,6 +42,7 @@ export class Viewer {
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
     this.resize();
     this.bindArrow();
+    this.bindRot();
   }
 
   setTheme(dark) {
@@ -145,6 +146,102 @@ export class Viewer {
   setBodyOffset(id, d) {
     for (const it of this.items) if (it.id === id) { it.mesh.position.set(d[0], d[1], d[2]); it.edges.position.set(d[0], d[1], d[2]); }
     this.invalidate();
+  }
+  // aperçu d'une rotation (autour de c, axe 0/1/2) ; drop : reposer sur le plateau
+  previewRotate(id, axis, deg, c, drop) {
+    const it = this.items.find((q) => q.id === id);
+    if (!it) return;
+    const ax = new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0);
+    const m = new THREE.Matrix4().makeTranslation(c[0], c[1], c[2])
+      .multiply(new THREE.Matrix4().makeRotationAxis(ax, (deg * Math.PI) / 180))
+      .multiply(new THREE.Matrix4().makeTranslation(-c[0], -c[1], -c[2]));
+    if (drop) {
+      const pos = it.geo.attributes.position, v = new THREE.Vector3();
+      let mz = Infinity;
+      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(m); if (v.z < mz) mz = v.z; }
+      m.premultiply(new THREE.Matrix4().makeTranslation(0, 0, -mz));
+    }
+    for (const o of [it.mesh, it.edges]) { o.matrixAutoUpdate = false; o.matrix.copy(m); o.matrixWorldNeedsUpdate = true; }
+    this.invalidate();
+  }
+  // anneaux de rotation : spec {center, radius, onDrag(axis, deg, free), onEnd(axis, deg)}
+  setRotGizmo(spec) {
+    this.clearGroup(this.groups.rot);
+    this.rot = spec || null;
+    this.rotHits = [];
+    if (!spec) { this.invalidate(); return; }
+    const R = spec.radius, tube = Math.max(0.25, this.sceneScale() * 0.0045), cols = [0xd8483f, 0x3f9b4a, 0x3a7bd5];
+    for (let a = 0; a < 3; a++) {
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(R, tube, 10, 120), new THREE.MeshBasicMaterial({ color: cols[a], depthTest: false, transparent: true, opacity: 0.92 }));
+      const hit = new THREE.Mesh(new THREE.TorusGeometry(R, tube * 6, 6, 64), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.userData.axis = a;
+      g.add(ring, hit);
+      if (a === 0) g.rotation.y = Math.PI / 2; else if (a === 1) g.rotation.x = Math.PI / 2;
+      g.position.set(...spec.center);
+      g.traverse((o) => { o.renderOrder = 21; });
+      this.groups.rot.add(g);
+      this.rotHits.push(hit);
+      ring.userData.axis = a;
+    }
+    this.invalidate();
+  }
+  rotAngle(axis, cx, cy) {
+    const c = new THREE.Vector3(...this.rot.center), ax = new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0);
+    const u1 = new THREE.Vector3(axis === 1 ? 0 : axis === 0 ? 0 : 1, axis === 0 ? 1 : 0, axis === 1 ? 1 : 0); // X:(0,1,0) Y:(0,0,1) Z:(1,0,0)
+    const u2 = ax.clone().cross(u1);
+    const ray = this.ray(cx, cy);
+    const den = ray.direction.dot(ax);
+    if (Math.abs(den) > 0.2) {
+      const t = c.clone().sub(ray.origin).dot(ax) / den;
+      const v = ray.origin.clone().addScaledVector(ray.direction, t).sub(c);
+      return Math.atan2(v.dot(u2), v.dot(u1));
+    }
+    // anneau vu par la tranche : angle à l'écran
+    const r = this.canvas.getBoundingClientRect(), q = c.clone().project(this.camera);
+    const px = r.left + ((q.x + 1) / 2) * r.width, py = r.top + ((1 - q.y) / 2) * r.height;
+    const sign = this.camera.position.clone().sub(c).dot(ax) >= 0 ? 1 : -1;
+    return sign * Math.atan2(-(cy - py), cx - px);
+  }
+  bindRot() {
+    const cv = this.canvas;
+    let drag = null;
+    cv.addEventListener('pointerdown', (e) => {
+      if (!this.rot || !this.rotHits.length) return;
+      this.ray(e.clientX, e.clientY);
+      const h = this.raycaster.intersectObjects(this.rotHits, false)[0];
+      if (!h) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      this.controls.enabled = false;
+      cv.setPointerCapture(e.pointerId);
+      const axis = h.object.userData.axis;
+      drag = { id: e.pointerId, axis, a0: this.rotAngle(axis, e.clientX, e.clientY), acc: 0, last: null, deg: 0 };
+      drag.last = drag.a0;
+      this.dragging = true;
+      this.groups.rot.children.forEach((g, i) => { g.visible = i === axis; });
+      this.invalidate();
+    }, true);
+    cv.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      e.stopImmediatePropagation();
+      const a = this.rotAngle(drag.axis, e.clientX, e.clientY);
+      let d = a - drag.last;
+      while (d > Math.PI) d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      drag.acc += d; drag.last = a;
+      const raw = (drag.acc * 180) / Math.PI, st = e.shiftKey ? 1 : 15;
+      const deg = Math.round(raw / st) * st;
+      if (deg !== drag.deg) { drag.deg = deg; this.rot.onDrag && this.rot.onDrag(drag.axis, deg); }
+    }, true);
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag; drag = null;
+      this.controls.enabled = true;
+      setTimeout(() => { this.dragging = false; }, 0);
+      if (this.rot) { this.groups.rot.children.forEach((g) => { g.visible = true; }); this.rot.onEnd && this.rot.onEnd(d.axis, d.deg); }
+    };
+    cv.addEventListener('pointerup', end, true);
+    cv.addEventListener('pointercancel', end, true);
   }
   bodyBounds(id) {
     const it = this.items.find((q) => q.id === id);

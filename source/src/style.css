@@ -302,3 +302,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); padding
   .gtile { padding: 5px 4px 7px; font-size: 12px; }
   .gtile small { display: none; }
 }
+
+.imgfld .imgrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.imgfld canvas { border-radius: 6px; border: 1px solid var(--line); max-height: 72px; }
+.imgfld em { font-size: 12px; color: var(--muted); }
