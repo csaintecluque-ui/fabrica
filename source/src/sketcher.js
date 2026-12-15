@@ -347,6 +347,8 @@ export class Sketcher {
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); return; }
     if (e.key === 'Escape') { if (this.draw || this.tool !== 'select') { if (this.tool === 'line' && this.draw) this.endChain(); else this.setTool('select'); } else { this.sel.clear(); this.renderProps(); this.redraw(); } return; }
+    if (mod && e.key.toLowerCase() === 'c' && this.sel.size) { e.preventDefault(); this.clip = [...this.sel]; this.api.toast(this.clip.length + ' élément(s) copié(s) — Ctrl+V pour coller', 1800); return; }
+    if (mod && e.key.toLowerCase() === 'v' && this.clip && this.clip.length) { e.preventDefault(); this.duplicate(this.clip.filter((id) => this.E(id))); this.renderProps(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel.size) { e.preventDefault(); this.act('del'); return; }
     if (e.key === 'Enter' && this.tool === 'line') { this.endChain(); return; }
     // saisie directe d'une cote pendant le tracé

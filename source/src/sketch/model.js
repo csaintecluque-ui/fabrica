@@ -67,7 +67,7 @@ export function evalSketch(sk, scope = {}, opts = {}) {
       const loops = stitch(src);
       if (!loops.length) { errs.push(e.id); continue; }
       const d = N(e.d, scope, 1);
-      const cs = new M.CrossSection(loops, 'EvenOdd');
+      const cs = M.CrossSection.evenOdd(loops);
       const off = cs.offset(d, 'Miter', 2, 48);
       for (const l of off.toPolygons()) curves.push({ id: e.id, kind: 'offset', cons: !!e.cons, pts: l.map((q) => [q[0], q[1]]), closed: true });
       cs.delete(); off.delete();

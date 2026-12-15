@@ -67,7 +67,7 @@ export function baseCS(s, sc, T) {
         const a = rot + (2 * Math.PI * i) / k;
         pts.push([n('cx') + R * Math.cos(a), n('cy') + R * Math.sin(a)]);
       }
-      return T(new CrossSection([pts], 'NonZero'));
+      return T(CrossSection.nonZero([pts]));
     }
     case 'path': {
       const pts = pathPoints(s, sc);
@@ -76,7 +76,7 @@ export function baseCS(s, sc, T) {
       for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
       if (Math.abs(area) < 1e-6) return null;
       if (area < 0) pts.reverse(); // Manifold attend un contour anti-horaire
-      return T(new CrossSection([pts], 'NonZero'));
+      return T(CrossSection.nonZero([pts]));
     }
     default: return null;
   }

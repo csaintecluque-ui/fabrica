@@ -130,7 +130,74 @@ export class Viewer {
     this.bounds = this.items.length ? box : null;
     this.invalidate();
   }
+  // ---- sélection et déplacement direct d'une pièce ----
+  selectBody(id) {
+    this.selBody = id || null;
+    for (const it of this.items) {
+      const on = it.id === this.selBody;
+      it.mesh.material.emissive = new THREE.Color(on ? this.th.sel : 0x000000);
+      it.mesh.material.emissiveIntensity = on ? 0.28 : 0;
+      it.edges.material.color.setHex(on ? this.th.sel : this.th.edge);
+      it.edges.material.opacity = on ? 0.95 : this.th.edgeOp;
+    }
+    this.invalidate();
+  }
+  setBodyOffset(id, d) {
+    for (const it of this.items) if (it.id === id) { it.mesh.position.set(d[0], d[1], d[2]); it.edges.position.set(d[0], d[1], d[2]); }
+    this.invalidate();
+  }
+  bodyBounds(id) {
+    const it = this.items.find((q) => q.id === id);
+    if (!it) return null;
+    it.geo.computeBoundingBox();
+    const b = it.geo.boundingBox;
+    return { min: b.min.toArray(), max: b.max.toArray() };
+  }
+  hitBody(cx, cy) {
+    this.ray(cx, cy);
+    const hit = this.raycaster.intersectObjects(this.items.map((i) => i.mesh), false)[0];
+    if (!hit) return null;
+    const it = this.items.find((i) => i.mesh === hit.object);
+    return { body: it.id, point: hit.point.toArray() };
+  }
+  planeHit(cx, cy, z) {
+    const ray = this.ray(cx, cy);
+    if (Math.abs(ray.direction.z) < 1e-6) return null;
+    const t = (z - ray.origin.z) / ray.direction.z;
+    if (t < 0) return null;
+    return ray.origin.clone().addScaledVector(ray.direction, t).toArray();
+  }
   setSolid(solid) { this.setBodies(solid ? [{ id: 'main', solid }] : []); }
+  // image d'aperçu (PNG transparent) de quelques solides
+  thumbnail(parts, w = 240, h = 180) {
+    if (!this._tr) {
+      this._tr = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      this._tr.setPixelRatio(1); this._tr.setSize(w, h); this._tr.setClearColor(0x000000, 0);
+    }
+    const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, w / h, 0.1, 1e5);
+    sc.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.1));
+    const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(0.5, 0.7, 1.2); cam.add(key); sc.add(cam);
+    const box = new THREE.Box3(), junk = [];
+    for (const [solid, color] of parts) {
+      const { geo } = this.meshGeometry(solid);
+      const smooth = toCreasedNormals(geo, Math.PI / 5);
+      const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color || '#7e97b3'), roughness: 0.55, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+      const eg = new THREE.EdgesGeometry(geo, 28), em = new THREE.LineBasicMaterial({ color: 0x1d2430, transparent: true, opacity: 0.35 });
+      sc.add(new THREE.Mesh(smooth, mat), new THREE.LineSegments(eg, em));
+      geo.computeBoundingBox(); box.union(geo.boundingBox);
+      junk.push(geo, smooth, mat, eg, em);
+    }
+    const c = box.getCenter(new THREE.Vector3()), r = Math.max(1, box.getSize(new THREE.Vector3()).length() / 2);
+    const dir = new THREE.Vector3(0.9, -1.25, 0.85).normalize();
+    cam.up.set(0, 0, 1);
+    cam.position.copy(c).addScaledVector(dir, (r / Math.sin((14 * Math.PI) / 180)) * 0.92);
+    cam.lookAt(c);
+    this._tr.render(sc, cam);
+    let url = this._tr.domElement.toDataURL('image/webp', 0.88);
+    if (!url.startsWith('data:image/webp')) url = this._tr.domElement.toDataURL('image/png');
+    junk.forEach((o) => o.dispose());
+    return url;
+  }
 
   setGhost(solid, color) {
     this.clearGroup(this.groups.ghost);
@@ -323,7 +390,7 @@ export class Viewer {
     this.clearGroup(this.groups.arrow);
     this.arrow = spec || null;
     if (!spec) { this.invalidate(); return; }
-    const size = this.sceneScale() * 0.06;
+    const size = this.sceneScale() * 0.06 * (spec.big || 1);
     const dir = new THREE.Vector3(...spec.dir).normalize();
     const base = new THREE.Vector3(...spec.origin);
     const tip = base.clone().addScaledVector(dir, spec.value);

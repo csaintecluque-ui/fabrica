@@ -1,0 +1,27 @@
+import { chromium } from '../node_modules/playwright-core/index.mjs';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const p = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+p.on('pageerror', (e) => console.log('pageerror', e.message));
+await p.goto('file:///home/claude/fabrica/dist/fabrica.html');
+await p.waitForSelector('body[data-ready="1"]');
+await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForSelector('body[data-ready="1"]');
+const F = (fn, arg) => p.evaluate(fn, arg);
+await p.click('#wEx'); await p.waitForTimeout(400);
+// éditer l'extrusion pour choisir les zones
+await p.click('.chip >> nth=1'); await p.click('.pop >> text=Modifier'); await p.waitForTimeout(600);
+console.log('zones', await p.textContent('#zcount'));
+const scr = (x, y, z) => F(([x, y, z]) => { const v = window.__fabrica.viewer; const r = v.canvas.getBoundingClientRect(); const vv = new (v.camera.position.constructor)(x, y, z).project(v.camera); return [r.left + (vv.x + 1) / 2 * r.width, r.top + (1 - vv.y) / 2 * r.height]; }, [x, y, z]);
+const q = await scr(0, 0, 0);
+console.log('pickRegion slot', await F(([x, y]) => window.__fabrica.viewer.pickRegion(x, y), q));
+await p.mouse.click(...q); await p.waitForTimeout(500);
+console.log('zones after clicking slot', await p.textContent('#zcount'));
+const q2 = await scr(-15, 10, 0);
+console.log('pickRegion plate', await F(([x, y]) => window.__fabrica.viewer.pickRegion(x, y), q2), 'sel', await F(() => JSON.stringify(window.__fabrica.dlg.f.regions)));
+console.log('arrow hit?', await F(([x, y]) => { const v = window.__fabrica.viewer; v.ray(x, y); const h = v.raycaster.intersectObject(v.arrowHit, false); return JSON.stringify({ n: h.length, arrow: v.arrow && v.arrow.origin, mw: v.arrowHit.matrixWorld.elements.slice(12, 15) }); }, q2));
+await F(() => { window.__log = []; const g = document.querySelector('#gl'); for (const t of ['pointerdown', 'pointerup', 'pointercancel']) g.addEventListener(t, (e) => window.__log.push(t + ' ' + e.pointerId + ' ' + Math.round(performance.now()))); });
+await p.mouse.click(...q2);
+console.log('log', await F(() => JSON.stringify(window.__log)), 'mode', await F(() => window.__fabrica.mode)); await p.waitForTimeout(500);
+console.log('sel after', await F(() => JSON.stringify(window.__fabrica.dlg.f.regions)));
+console.log('zones after clicking plate', await p.textContent('#zcount'), await p.textContent('#dlgErr'));
+await p.screenshot({ path: '/tmp/dbg4.png' });
+await b.close();

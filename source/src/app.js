@@ -9,7 +9,7 @@ import { Sketcher } from './sketcher.js';
 import { ic } from './icons.js';
 import { N, parseField } from './expr.js';
 import { local2world } from './geom.js';
-import { GENS, genDefaults } from './gens.js';
+import { GENS, GEN_CATS, genDefaults, genFieldOn, buildGen } from './gens.js';
 import { parseSTL, parse3MF, packMesh } from './importers.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -18,7 +18,7 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v, d = 2) => (typeof v === 'number' && isFinite(v) ? String(+v.toFixed(d)).replace('.', ',') : String(v ?? ''));
 const LS = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } } };
-const TYPE_ICON = { sketch: 'sketch', fillet: 'fillet3', chamfer: 'chamfer3', shell: 'shell', mirror: 'mirror3', pattern: 'pattern', move: 'move', gen: 'magic', import: 'import', loft: 'loft', sweep: 'sweep', smooth: 'roundall' };
+const TYPE_ICON = { sketch: 'sketch', fillet: 'fillet3', chamfer: 'chamfer3', shell: 'shell', mirror: 'mirror3', pattern: 'pattern', move: 'move', gen: 'magic', import: 'import', loft: 'loft', sweep: 'sweep', smooth: 'roundall', combine: 'merge', remove: 'trash' };
 const featIcon = (f) => (f.type === 'extrude' ? (f.kind === 'revolve' ? 'revolve' : f.src === 'face' ? 'pull' : f.src === 'hole' ? 'hole' : 'extrude') : f.type === 'fillet' ? (f.kind === 'chamfer' ? 'chamfer3' : 'fillet3') : TYPE_ICON[f.type] || 'cube');
 
 async function main() {
@@ -27,6 +27,7 @@ async function main() {
   let doc = newDoc();
   let res = null;
   let selId = null, mode = 'model', pickAction = null, dlg = null, editing = null, prevRes = null, welcomeOff = false;
+  let selBody = null, clip = null, bdrag = null, zdrag = 0;
   const undoStack = [], redoStack = [];
   let saveTimer = 0, quotaWarned = false;
 
@@ -62,6 +63,7 @@ async function main() {
     viewer.setGhost(null); viewer.setRegions(null); viewer.setArrow(null); viewer.setEdgeSel(null);
     updateSketchLines();
     renderTimeline(); renderSide(); renderStat(); updateWelcome(); syncUndo();
+    applyBodySel();
     $('#docName').value = doc.name;
     if (opts.fit) viewer.fit();
     scheduleSave();
@@ -207,7 +209,7 @@ async function main() {
     $('#hgt').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     $('#hgt').focus(); $('#hgt').select();
   }
-  function exitPick() { mode = 'model'; pickAction = null; setHint(''); viewer.clearHighlight(); viewer.setEdgeSel(null); updateWelcome(); }
+  function exitPick() { mode = 'model'; pickAction = null; setHint(''); viewer.clearHighlight(); viewer.setEdgeSel(null); updateWelcome(); applyBodySel(); }
 
   // ---------- esquisses ----------
   function beginSketch(plane, existingId, bodyId) {
@@ -223,7 +225,7 @@ async function main() {
       ref = res.solid ? sliceAtPlane(res.solid, plane) : [];
     }
     editing = { id: existingId || null, old: existingId ? clone(sk) : null };
-    mode = 'sketch'; pickAction = null;
+    mode = 'sketch'; pickAction = null; applyBodySel();
     $('#sk').hidden = false; $('#welcome').hidden = true;
     sketcher.open(sk, { reference: ref, hint: existingId ? undefined : 'Dessinez avec les outils du haut. Touchez une cote pour la modifier.' });
   }
@@ -270,7 +272,7 @@ async function main() {
     closePops(); hideFaceMenu();
     if (mode === 'pick') exitPick();
     if (mode !== 'model') return false;
-    dlg = d; mode = 'dialog'; updateWelcome();
+    dlg = d; mode = 'dialog'; updateWelcome(); applyBodySel();
     renderDlg(); preview();
     return true;
   }
@@ -286,9 +288,22 @@ async function main() {
       const used = new Set(doc.features.filter((x) => x.type === 'extrude').map((x) => x.sketch));
       const sid = sketchId || (selId && sks.find((s) => s.id === selId) && selId) || (sks.filter((s) => !used.has(s.id)).pop() || sks[sks.length - 1]).id;
       const sk = sks.find((s) => s.id === sid);
-      f = { id: uid('e'), type: 'extrude', name: '', kind, sketch: sid, regions: null, mode: res.bodies.length ? 'join' : 'join', body: sk.body || res.active || undefined, dist: 10, sym: false, rev: false, through: false, scale: 100, angle: 360, axis: 'V' };
+      const left = leftoverRegions(sk);
+      f = { id: uid('e'), type: 'extrude', name: '', kind, sketch: sid, regions: left, mode: res.bodies.length ? 'join' : 'join', body: sk.body || res.active || undefined, dist: 10, sym: false, rev: false, through: false, scale: 100, angle: 360, axis: 'V' };
     }
     startDialog({ type: 'extrude', f, isNew: !featId });
+  }
+  // zones d'une esquisse pas encore utilisées par une extrusion (null = choix automatique)
+  function leftoverRegions(sk) {
+    const prev = doc.features.filter((x) => x.type === 'extrude' && x.sketch === sk.id && !x.hidden);
+    if (!prev.length) return null;
+    try {
+      const used = new Set();
+      let regs = null;
+      for (const x of prev) { const ch = chosenRegions(sk, res.scope, x.regions); regs = ch.regs; ch.idx.forEach((i) => used.add(i)); }
+      const rest = regs.map((_, i) => i).filter((i) => !used.has(i));
+      return rest.length ? rest.map((i) => selItem(regs[i])) : null;
+    } catch (e) { return null; }
   }
   function openHoleEdit(f) { startDialog({ type: 'hole', f: clone(f), isNew: false, sk: clone(doc.features.find((x) => x.id === f.sketch)) }); }
   function openHole(hit) {
@@ -353,6 +368,37 @@ async function main() {
     if (dlg && dlg.type === 'genpick') { dlg = null; mode = 'model'; }
     startDialog({ type: 'gen', f, isNew: !featId });
   }
+  function syncGenFields() {
+    if (!dlg || dlg.type !== 'gen') return;
+    const g = GENS[dlg.f.kind], p = { ...genDefaults(dlg.f.kind), ...dlg.f.p };
+    for (const fl of g.fields) { const el = $(`#dlg [data-gf="${fl[0]}"]`); if (el) el.hidden = !genFieldOn(fl, p, g.fields); }
+  }
+  // vignettes 3D des assistants (calculées une fois, gardées dans le navigateur)
+  const THUMB_V = 'fabrica-thumbs-1';
+  const thumbs = new Map(Object.entries((() => { try { return JSON.parse(localStorage.getItem(THUMB_V) || '{}'); } catch (e) { return {}; } })()));
+  let thumbBusy = false;
+  function loadThumbs() {
+    if (thumbBusy) return;
+    const todo = Object.keys(GENS).filter((k) => !thumbs.has(k));
+    if (!todo.length) return;
+    thumbBusy = true;
+    const next = () => {
+      const k = todo.shift();
+      if (!k || !dlg || dlg.type !== 'genpick') { thumbBusy = false; return; }
+      let parts = [];
+      try {
+        parts = buildGen(k, genDefaults(k), {});
+        const url = viewer.thumbnail(parts.map(([, s], i) => [s, BODY_COLORS[(i + (k.length % 3)) % BODY_COLORS.length]]));
+        thumbs.set(k, url);
+        try { localStorage.setItem(THUMB_V, JSON.stringify(Object.fromEntries(thumbs))); } catch (e) { /* plein */ }
+        const t = $(`#dlg [data-gen="${k}"] .gimg`);
+        if (t) t.innerHTML = `<img src="${url}" alt="">`;
+      } catch (e) { thumbs.set(k, ''); }
+      finally { parts.forEach(([, s]) => s.delete()); }
+      setTimeout(next, 16);
+    };
+    setTimeout(next, 60);
+  }
   // import STL / 3MF
   async function importFile(file) {
     try {
@@ -408,6 +454,7 @@ async function main() {
   function renderDlg() {
     const el = $('#dlg'), d = dlg, f = d.f;
     el.hidden = false;
+    el.classList.toggle('wide', d.type === 'genpick');
     const head = (icon, title) => `<div class="dlg-h">${ic(icon)}<span>${title}</span><span class="grow"></span><button class="ib" data-d="x">${ic('close')}</button></div>`;
     const foot = (ok = 'OK') => `<div class="dlg-err" id="dlgErr" hidden></div><div class="dlg-btns"><button class="btn" data-d="x">Annuler</button><button class="btn primary" data-d="ok">${ic('check', 18)}<span>${ok}</span></button></div>`;
     let h = '';
@@ -417,7 +464,7 @@ async function main() {
       const lines = sk && sk.ents ? sk.ents.filter((e) => e.t === 'line') : [];
       h = head(rev ? 'revolve' : 'extrude', rev ? 'Révolution' : 'Extrusion')
         + `<label class="fld"><span>Esquisse</span><select data-k="sketch">${sks.map((s) => `<option value="${s.id}" ${s.id === f.sketch ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>`
-        + `<div class="zones"><span>${ic('cube', 15)} Zones : <b id="zcount"></b> — touchez-les dans la vue</span><span class="grow"></span><button class="btn xs" data-z="all">Tout</button><button class="btn xs" data-z="auto">Auto</button></div>`
+        + `<div class="zones"><span>${ic('cube', 15)} Zones : <b id="zcount"></b> — touchez-les dans la vue (orange = extrudé). Pour une autre hauteur, validez puis extrudez le reste.</span><span class="grow"></span><button class="btn xs" data-z="all">Tout</button><button class="btn xs" data-z="auto">Auto</button></div>`
         + segH('mode', f.mode, [['join', 'Ajouter'], ['cut', 'Couper'], ['intersect', 'Intersect.'], ['new', 'Nouvelle pièce']])
         + (f.mode !== 'new' && res.bodies.length > 1 ? bodySel('body', f.body, f.mode === 'cut' ? 'Pièce à couper' : 'Pièce', f.mode === 'cut') : '')
         + (rev ? numH('angle', 'Angle (°)', f.angle) + `<label class="fld"><span>Axe de rotation</span><select data-k="axis"><option value="V" ${f.axis === 'V' ? 'selected' : ''}>Axe vertical (vert) de l’esquisse</option><option value="H" ${f.axis === 'H' ? 'selected' : ''}>Axe horizontal (rouge) de l’esquisse</option>${lines.map((l, i) => `<option value="${l.id}" ${f.axis === l.id ? 'selected' : ''}>Ligne ${i + 1}${l.cons ? ' (construction)' : ''}</option>`).join('')}</select></label>`
@@ -458,15 +505,18 @@ async function main() {
         + `<div class="zones"><span>${f.face ? 'Posée à plat sur une face' : 'Poser à plat : touchez la face qui ira sur le plateau'}</span><span class="grow"></span>${f.face ? '<button class="btn xs" data-e="clear">Annuler</button>' : ''}</div>`
         + `<div class="chkrow">${chkH('drop', 'Poser sur le plateau (Z=0)', f.drop)}${chkH('copy', 'Garder l’original (copie)', f.copy)}</div>` + foot();
     } else if (d.type === 'genpick') {
-      h = head('magic', 'Assistants') + '<div class="gentiles">' + Object.entries(GENS).map(([k, g]) => `<button class="gtile" data-gen="${k}">${ic(g.icon, 26)}<span>${g.label}</span></button>`).join('') + '</div>'
-        + '<div class="note">La pièce créée reste modifiable : touchez-la dans l’historique pour changer ses cotes.</div>';
+      const tile = (k) => { const g = GENS[k], th = thumbs.get(k); return `<button class="gtile" data-gen="${k}" data-q="${esc((g.label + ' ' + g.desc).toLowerCase())}"><span class="gimg">${th ? `<img src="${th}" alt="">` : ic(g.icon, 30)}</span><b>${g.label}</b><small>${g.desc}</small></button>`; };
+      h = head('magic', 'Assistants') + `<input type="search" class="gsearch" data-gs placeholder="Rechercher : vis, ressort, boîte, texte…" autocomplete="off">`
+        + GEN_CATS.map(([c, cl]) => `<div class="gcat" data-gc="${c}"><h4>${cl}</h4><div class="gentiles">${Object.keys(GENS).filter((k) => GENS[k].cat === c).map(tile).join('')}</div></div>`).join('')
+        + '<div class="note">La pièce créée reste modifiable : touchez-la dans l’historique pour changer ses cotes. Vous pouvez ensuite la déplacer, la percer, la fusionner avec vos autres pièces…</div>';
     } else if (d.type === 'gen') {
       const g = GENS[f.kind];
-      h = head('magic', g.label) + '<div class="genform">' + g.fields.map(([k, label, dv, opts]) => {
+      h = head('magic', g.label) + (g.note ? `<div class="note">${g.note}</div>` : '') + '<div class="genform">' + g.fields.map(([k, label, dv, opts]) => {
         const v = f.p[k] ?? dv;
-        if (opts && typeof dv === 'string') return `<label class="fld"><span>${label}</span><select data-gk="${k}">${opts.map(([o, l]) => `<option value="${o}" ${String(v) === String(o) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
-        if (opts) return `<label class="fld"><span>${label}</span><select data-gk="${k}" data-num>${opts.map(([o, l]) => `<option value="${o}" ${+v === +o ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
-        return `<label class="fld"><span>${label}</span><input type="text" data-gk="${k}" value="${esc(fmt(v, 4))}" inputmode="decimal" autocomplete="off"></label>`;
+        if (opts === 'text') return `<label class="fld wide" data-gf="${k}"><span>${label}</span><input type="text" data-gk="${k}" data-str value="${esc(v)}" autocomplete="off"></label>`;
+        if (opts && typeof dv === 'string') return `<label class="fld" data-gf="${k}"><span>${label}</span><select data-gk="${k}">${opts.map(([o, l]) => `<option value="${o}" ${String(v) === String(o) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+        if (opts) return `<label class="fld" data-gf="${k}"><span>${label}</span><select data-gk="${k}" data-num>${opts.map(([o, l]) => `<option value="${o}" ${+v === +o ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+        return `<label class="fld" data-gf="${k}"><span>${label}</span><input type="text" data-gk="${k}" value="${esc(fmt(v, 4))}" inputmode="decimal" autocomplete="off"></label>`;
       }).join('') + '</div>' + foot(d.isNew ? 'Créer' : 'OK');
     } else if (d.type === 'import') {
       h = head('import', 'Pièce importée') + `<div class="note">${esc(f.file || '')}</div><label class="fld"><span>Nom</span><input type="text" data-k="label" value="${esc(f.label || '')}"></label>` + numH('scale', 'Échelle (%)', f.scale)
@@ -510,7 +560,18 @@ async function main() {
       renderDlg(); preview();
     }));
     $$('[data-gen]', el).forEach((b) => b.addEventListener('click', () => openGen(b.dataset.gen)));
-    $$('[data-gk]', el).forEach((i) => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { f.p[i.dataset.gk] = i.tagName === 'SELECT' ? (i.hasAttribute('data-num') ? +i.value : i.value) : parseField(i.value); previewSoon(); }));
+    $$('[data-gk]', el).forEach((i) => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { f.p[i.dataset.gk] = i.hasAttribute('data-str') ? i.value : i.tagName === 'SELECT' ? (i.hasAttribute('data-num') ? +i.value : i.value) : parseField(i.value); syncGenFields(); previewSoon(); }));
+    syncGenFields();
+    const gs = $('[data-gs]', el);
+    if (gs) {
+      gs.addEventListener('input', () => {
+        const q = gs.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        $$('.gtile', el).forEach((t) => { t.hidden = !!q && !t.dataset.q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q); });
+        $$('.gcat', el).forEach((c) => { c.hidden = !$$('.gtile', c).some((t) => !t.hidden); });
+      });
+      if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => gs.focus(), 30);
+      loadThumbs();
+    }
     $$('[data-ls]', el).forEach((sl) => sl.addEventListener('change', () => { f.sketches[+sl.dataset.ls] = sl.value; preview(); }));
     $$('[data-lx]', el).forEach((b) => b.addEventListener('click', () => { f.sketches.splice(+b.dataset.lx, 1); renderDlg(); preview(); }));
     const la = $('[data-la]', el);
@@ -633,7 +694,15 @@ async function main() {
       const i = doc.features.findIndex((x) => x.id === f.id); f.name = doc.features[i].name; doc.features[i] = clone(f);
     }
     selId = f.id;
-    closeDlg(); refresh();
+    const wasExtrude = d.type === 'extrude' && d.isNew && f.kind !== 'revolve';
+    closeDlg(); refresh(d.type === 'gen' && d.isNew ? { fit: true } : undefined);
+    if (wasExtrude) {
+      const sk = doc.features.find((x) => x.id === f.sketch), left = sk && leftoverRegions(sk);
+      if (left && left.length) {
+        setHint('Il reste ' + left.length + ' zone(s) non extrudée(s) dans « ' + sk.name + ' » (ex. un autre étage, une autre hauteur).', [['Extruder le reste', () => { setHint(''); openExtrude('extrude', null, sk.id); }], ['Non merci', () => setHint('')]]);
+        clearTimeout(window.__lt); window.__lt = setTimeout(() => { if (mode === 'model') setHint(''); }, 12000);
+      }
+    }
   }
 
   // clics dans la vue pendant un dialogue
@@ -673,6 +742,86 @@ async function main() {
   }
 
   // ---------- menu contextuel (face / arête) ----------
+  // ---------- pièce sélectionnée : barre d'actions, glisser, flèche de hauteur ----------
+  const r2 = (v) => Math.round(v * 100) / 100;
+  function applyBodySel() {
+    if (selBody && !res.bodies.some((b) => b.id === selBody && !b.hidden)) selBody = null;
+    viewer.selectBody(mode === 'model' ? selBody : null);
+    renderBodyBar();
+    if (mode === 'model' && selBody) showZArrow(); else if (mode === 'model') viewer.setArrow(null);
+  }
+  function selectBody(id) { selBody = id; applyBodySel(); }
+  function renderBodyBar() {
+    const el = $('#bodybar');
+    if (!selBody || mode !== 'model') { el.hidden = true; return; }
+    const b = res.bodies.find((q) => q.id === selBody);
+    el.hidden = false;
+    const B = (act, icon, label, title) => `<button class="tb" data-b="${act}" title="${title || label}">${ic(icon, 20)}<span>${label}</span></button>`;
+    el.innerHTML = `<div class="bb-name"><b><span class="dot" style="background:${b.color}"></span>${esc(b.name)}</b><small>Glissez la pièce · flèche bleue = hauteur</small></div><div class="bb-btns">`
+      + B('copy', 'copy', 'Copier', 'Copier (Ctrl+C)') + B('paste', 'paste', 'Coller', 'Coller (Ctrl+V)') + B('rot', 'rot90', 'Pivoter', 'Pivoter de 90° (autour de Z)') + B('floor', 'floor', 'Au sol', 'Poser sur le plateau')
+      + B('join', 'merge', 'Fusionner', 'Fusionner avec une autre pièce') + B('cut', 'subtract', 'Soustraire', 'Retirer une autre pièce de celle-ci')
+      + B('hide', 'eyeoff', 'Masquer') + B('del', 'trash', 'Supprimer', 'Supprimer la pièce (Suppr)') + B('x', 'close', '', 'Désélectionner') + '</div>';
+    $$('[data-b]', el).forEach((x) => x.addEventListener('click', () => bodyAction(x.dataset.b)));
+  }
+  function bodyAction(a) {
+    const id = selBody;
+    if (!id && a !== 'paste') return;
+    if (a === 'x') { selectBody(null); return; }
+    if (a === 'copy') { clip = id; toast('Pièce copiée — Ctrl+V ou « Coller » pour la dupliquer', 2200); return; }
+    if (a === 'paste') return pasteBody();
+    if (a === 'rot') return commitMove(id, [0, 0, 0], { rz: 90 });
+    if (a === 'floor') { const bb = viewer.bodyBounds(id); if (bb) commitMove(id, [0, 0, -bb.min[2]]); return; }
+    if (a === 'hide') { pushUndo(); doc.bodies = doc.bodies || {}; (doc.bodies[id] = doc.bodies[id] || {}).hidden = true; selBody = null; refresh(); toast('Pièce masquée : réaffichez-la depuis le panneau (œil)'); return; }
+    if (a === 'del') { pushUndo(); doc.features.push({ id: uid('x'), type: 'remove', name: counterName('remove', 'Suppression'), body: id }); selBody = null; refresh(); return; }
+    if (a === 'join' || a === 'cut') {
+      if (res.bodies.filter((b) => !b.hidden).length < 2) { toast('Il faut une deuxième pièce'); return; }
+      mode = 'pick'; pickAction = 'combine:' + a; hideFaceMenu();
+      setHint(a === 'join' ? 'Touchez la pièce à fusionner avec « ' + bodyName(id) + ' ».' : 'Touchez la pièce à retirer de « ' + bodyName(id) + ' » (elle disparaîtra).', [['Annuler', exitPick]]);
+      renderBodyBar();
+    }
+  }
+  function pasteBody() {
+    if (!clip || !res.bodies.some((b) => b.id === clip)) { toast('Rien à coller : sélectionnez une pièce puis « Copier »'); return; }
+    const bb = viewer.bodyBounds(clip) || { min: [0, 0, 0], max: [10, 0, 0] };
+    pushUndo();
+    const f = { id: uid('v'), type: 'move', name: counterName('copy', 'Copie'), body: clip, tx: r2(bb.max[0] - bb.min[0] + 5), ty: 0, tz: 0, rx: 0, ry: 0, rz: 0, drop: false, copy: true };
+    doc.features.push(f);
+    selBody = f.id;
+    refresh();
+    toast('Copie collée : glissez-la où vous voulez', 2500);
+  }
+  function commitMove(id, d, extra = {}) {
+    if (!extra.rz && d.every((v) => Math.abs(v) < 1e-4)) { applyBodySel(); return; }
+    pushUndo();
+    const last = doc.features[doc.features.length - 1];
+    const num = (v) => (typeof v === 'number' ? v : NaN);
+    if (!extra.rz && last && last.type === 'move' && last.body === id && !last.copy && !last.face && !last.drop && !num(last.rx) && !num(last.ry) && !num(last.rz) && [last.tx, last.ty, last.tz].every((v) => isFinite(num(v)))) {
+      last.tx = r2(last.tx + d[0]); last.ty = r2(last.ty + d[1]); last.tz = r2(last.tz + d[2]);
+    } else doc.features.push({ id: uid('v'), type: 'move', name: counterName('move', extra.rz ? 'Rotation' : 'Déplacement'), body: id, tx: r2(d[0]), ty: r2(d[1]), tz: r2(d[2]), rx: 0, ry: 0, rz: extra.rz || 0, drop: false, copy: false });
+    refresh();
+  }
+  function snapAxis(v, cands, tol) { let best = null; for (const c of cands) if (Math.abs(v - c) < tol && (best === null || Math.abs(v - c) < Math.abs(v - best))) best = c; return best; }
+  function showZArrow() {
+    const bb = viewer.bodyBounds(selBody);
+    if (!bb) { viewer.setArrow(null); return; }
+    const c = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2];
+    zdrag = 0;
+    // flèche à côté de la pièce (pour ne pas gêner le glisser de la pièce elle-même)
+    const off = Math.max(4, viewer.sceneScale() * 0.05);
+    viewer.setArrow({
+      origin: [bb.max[0] + off, c[1], bb.max[2]], dir: [0, 0, 1], value: 0, step: 0.5, big: 1.5,
+      onDrag: (v) => {
+        // aimant : sol, dessus / dessous des autres pièces
+        const cands = [0];
+        for (const o of res.bodies) if (o.id !== selBody && !o.hidden) { const ob = viewer.bodyBounds(o.id); if (ob) cands.push(ob.max[2], ob.min[2]); }
+        const hit = snapAxis(bb.min[2] + v, cands, 1.5);
+        zdrag = hit === null ? v : hit - bb.min[2];
+        viewer.setBodyOffset(selBody, [0, 0, zdrag]);
+      },
+      onEnd: () => commitMove(selBody, [0, 0, zdrag]),
+    });
+  }
+
   let faceHit = null;
   function hideFaceMenu() { $('#facemenu').hidden = true; faceHit = null; }
   function showMenu(x, y, items) {
@@ -686,6 +835,47 @@ async function main() {
   // ---------- pointeur 3D ----------
   let down = null, ptrCount = 0;
   const gl = $('#gl');
+  // glisser la pièce sélectionnée (prioritaire sur la rotation de la vue)
+  gl.addEventListener('pointerdown', (e) => {
+    if (mode !== 'model' || !selBody || (e.pointerType === 'mouse' && e.button !== 0) || bdrag) return;
+    const h = viewer.hitBody(e.clientX, e.clientY);
+    if (!h || h.body !== selBody) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    gl.setPointerCapture(e.pointerId);
+    viewer.controls.enabled = false;
+    hideFaceMenu();
+    bdrag = { id: e.pointerId, z: h.point[2], start: h.point, bb: viewer.bodyBounds(selBody), d: [0, 0, 0], x: e.clientX, y: e.clientY, moved: false };
+    viewer.setArrow(null);
+  }, true);
+  gl.addEventListener('pointermove', (e) => {
+    if (!bdrag || e.pointerId !== bdrag.id) return;
+    e.stopImmediatePropagation();
+    if (Math.hypot(e.clientX - bdrag.x, e.clientY - bdrag.y) > 5) bdrag.moved = true;
+    if (!bdrag.moved) return;
+    const p = viewer.planeHit(e.clientX, e.clientY, bdrag.z);
+    if (!p) return;
+    let dx = p[0] - bdrag.start[0], dy = p[1] - bdrag.start[1];
+    const bb = bdrag.bb, cx = (bb.min[0] + bb.max[0]) / 2 + dx, cy = (bb.min[1] + bb.max[1]) / 2 + dy;
+    const ox = [], oy = [];
+    for (const o of res.bodies) if (o.id !== selBody && !o.hidden) { const ob = viewer.bodyBounds(o.id); if (ob) { ox.push((ob.min[0] + ob.max[0]) / 2); oy.push((ob.min[1] + ob.max[1]) / 2); } }
+    const sx = snapAxis(cx, ox, 1.5), sy = snapAxis(cy, oy, 1.5);
+    dx = sx !== null ? sx - (bb.min[0] + bb.max[0]) / 2 : Math.round(dx * 2) / 2;
+    dy = sy !== null ? sy - (bb.min[1] + bb.max[1]) / 2 : Math.round(dy * 2) / 2;
+    bdrag.d = [dx, dy, 0];
+    viewer.setBodyOffset(selBody, bdrag.d);
+    setHint('Déplacement : X ' + fmt(dx, 1) + ' · Y ' + fmt(dy, 1) + ' mm' + (sx !== null || sy !== null ? ' — aligné sur une autre pièce' : ''));
+  }, true);
+  const endDrag = (e) => {
+    if (!bdrag || e.pointerId !== bdrag.id) return;
+    e.stopImmediatePropagation();
+    const d = bdrag; bdrag = null;
+    viewer.controls.enabled = true;
+    setHint('');
+    if (d.moved) commitMove(selBody, d.d);
+    else { applyBodySel(); handleTap(e); }
+  };
+  gl.addEventListener('pointerup', endDrag, true);
+  gl.addEventListener('pointercancel', endDrag, true);
   gl.addEventListener('pointerdown', (e) => { ptrCount++; down = ptrCount === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; closePops(); });
   gl.addEventListener('pointercancel', () => { ptrCount = Math.max(0, ptrCount - 1); down = null; });
   gl.addEventListener('pointerup', (e) => {
@@ -693,6 +883,17 @@ async function main() {
     const d = down; down = null;
     if (viewer.dragging || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7 || performance.now() - d.t > 700) return;
     if (mode === 'dialog') { dialogPick(e.clientX, e.clientY); return; }
+    if (mode === 'pick' && pickAction && pickAction.startsWith('combine:')) {
+      const h = viewer.hitBody(e.clientX, e.clientY);
+      if (!h || h.body === selBody) { toast('Touchez une autre pièce'); return; }
+      const m = pickAction.slice(8), target = selBody;
+      exitPick();
+      pushUndo();
+      doc.features.push({ id: uid('k'), type: 'combine', name: counterName('combine', m === 'join' ? 'Fusion' : 'Soustraction'), target, tool: h.body, mode: m, keep: false });
+      refresh();
+      toast(m === 'join' ? 'Pièces fusionnées en une seule' : 'Pièce soustraite');
+      return;
+    }
     if (mode === 'pick') {
       if (pickAction === 'fillet' || pickAction === 'chamfer') { const ed = viewer.pickEdge(e.clientX, e.clientY); if (!ed) { toast('Touchez une arête de la pièce'); return; } const a = pickAction; exitPick(); openFillet(a, ed); return; }
       const hit = viewer.pick(e.clientX, e.clientY);
@@ -705,6 +906,9 @@ async function main() {
       return;
     }
     if (mode !== 'model') return;
+    handleTap(e);
+  });
+  function handleTap(e) {
     hideFaceMenu();
     const ed = viewer.pickEdge(e.clientX, e.clientY, 9);
     if (ed) {
@@ -717,11 +921,12 @@ async function main() {
     }
     viewer.setEdgeSel(null);
     const hit = viewer.pick(e.clientX, e.clientY);
-    if (!hit) { viewer.clearHighlight(); return; }
+    if (!hit) { viewer.clearHighlight(); if (selBody) selectBody(null); return; }
+    if (selBody !== hit.body) selectBody(hit.body);
     viewer.highlight(hit.tris, undefined, hit.body);
     faceHit = hit;
     showMenu(e.clientX, e.clientY, [['sketch', 'Esquisse ici', () => beginSketch(hit.plane, null, hit.body)], ['hole', 'Trou ici', () => openHole(hit)], ['pull', 'Tirer', () => openPull(hit)], ['shell', 'Coque', () => openShell(hit)]]);
-  });
+  }
   gl.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' || e.buttons) return;
     if (mode === 'pick' && (pickAction === 'fillet' || pickAction === 'chamfer')) { const ed = viewer.pickEdge(e.clientX, e.clientY); const b = ed && res.bodies.find((q) => q.id === ed.body); const ch = b && edgeChainsForPick(b.solid, ed); viewer.setEdgeSel(ch ? [{ segs: ch.pts, width: 4, opacity: 0.7 }] : null); }
@@ -827,8 +1032,11 @@ async function main() {
     if ((e.ctrlKey || e.metaKey) && !typing) {
       if (e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if (e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+      else if (e.key.toLowerCase() === 'c' && mode === 'model' && selBody) { e.preventDefault(); bodyAction('copy'); }
+      else if (e.key.toLowerCase() === 'v' && mode === 'model') { e.preventDefault(); pasteBody(); }
     }
-    if (e.key === 'Escape') { if (mode === 'pick') exitPick(); else if (mode === 'dialog') dlgCancel(); else { closePops(); hideFaceMenu(); viewer.clearHighlight(); viewer.setEdgeSel(null); } }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && mode === 'model' && selBody) { e.preventDefault(); bodyAction('del'); }
+    if (e.key === 'Escape') { if (mode === 'pick') exitPick(); else if (mode === 'dialog') dlgCancel(); else { closePops(); hideFaceMenu(); viewer.clearHighlight(); viewer.setEdgeSel(null); selectBody(null); } }
     if (e.key === 'Enter' && mode === 'dialog' && !/^(select|textarea)$/i.test(e.target.tagName)) { const ok = $('#dlg [data-d="ok"]'); if (ok && !ok.disabled) { setTimeout(dlgOK, 120); } }
   });
 

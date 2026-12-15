@@ -1,0 +1,14 @@
+import { chromium } from '../node_modules/playwright-core/index.mjs';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const p = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+p.on('pageerror', (e) => console.log('pageerror', e.message));
+await p.goto('file:///home/claude/fabrica/dist/fabrica.html');
+await p.waitForSelector('body[data-ready="1"]');
+await p.click('#wEx');
+await p.waitForTimeout(500);
+await p.click('[data-v="top"]');
+await p.waitForTimeout(300);
+const gl = await p.locator('#gl').boundingBox();
+const r = await p.evaluate(([x, y]) => { const h = window.__fabrica.viewer.pick(x, y); return h ? { plane: h.plane, n: h.tris && h.tris.length, point: h.point } : null; }, [gl.x + gl.width / 2 - 60, gl.y + gl.height / 2 - 40]);
+console.log(JSON.stringify(r));
+await b.close();

@@ -191,7 +191,7 @@ function shellSolid(solid, faces, t) {
   for (const f of faces || []) {
     const fl = faceLoops(solid, f);
     if (!fl) throw new Error('Face à ouvrir introuvable (resélectionnez-la)');
-    const cs = new M.CrossSection(fl.loops, 'EvenOdd');
+    const cs = M.CrossSection.evenOdd(fl.loops);
     const ins = cs.offset(-t, 'Miter', 2, 48);
     cs.delete();
     if (ins.isEmpty()) { ins.delete(); continue; }
@@ -352,6 +352,20 @@ export function rebuild(doc, opts = {}) {
           else { const u = M.Manifold.union([base, ...copies]); copies.forEach((c) => c.delete()); setBody(id, u); }
           featBody[f.id] = id;
         }
+      } else if (f.type === 'combine') {
+        const t = bodies.get(f.target), o = bodies.get(f.tool);
+        if (!t || !o) throw new Error('Pièce introuvable');
+        if (f.target === f.tool) throw new Error('Choisissez deux pièces différentes');
+        const r2 = f.mode === 'cut' ? t.subtract(o) : f.mode === 'intersect' ? t.intersect(o) : t.add(o);
+        setBody(f.target, r2);
+        if (!f.keep) { o.delete(); bodies.delete(f.tool); }
+        active = f.target;
+        featBody[f.id] = f.target;
+      } else if (f.type === 'remove') {
+        const o = bodies.get(f.body);
+        if (!o) throw new Error('Pièce introuvable');
+        o.delete(); bodies.delete(f.body);
+        if (active === f.body) active = order.filter((q) => bodies.has(q)).pop() || null;
       } else if (f.type === 'move') {
         const id = needBody(f), s = bodies.get(id);
         let cur = s.translate([0, 0, 0]);
