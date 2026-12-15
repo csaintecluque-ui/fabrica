@@ -1,5 +1,6 @@
 // Icônes en trait (viewBox 24), couleur héritée du texte
 const P = {
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
   g_jar: '<path d="M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z"/><rect x="6" y="3" width="12" height="4" rx="1"/><path d="M8 5h8"/>',
   g_holder: '<rect x="3" y="9" width="18" height="11" rx="2"/><path d="M7 9V4M12 9V3M17 9V5"/><circle cx="7" cy="14" r="1.5"/><circle cx="12" cy="14" r="1.5"/><circle cx="17" cy="14" r="1.5"/>',
   g_handle: '<path d="M4 18V12a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v6"/><path d="M8 18v-5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v5"/><path d="M3 18h6M15 18h6"/>',

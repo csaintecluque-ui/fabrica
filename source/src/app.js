@@ -27,7 +27,10 @@ async function main() {
   let doc = newDoc();
   let res = null;
   let selId = null, mode = 'model', pickAction = null, dlg = null, editing = null, prevRes = null, welcomeOff = false;
-  let selBody = null, clip = null, bdrag = null, zdrag = 0, rotMode = false;
+  let selBody = null, clip = null, bdrag = null, zdrag = 0, rotMode = false, rotSnap = null;
+  const ROT = [{ k: 'rx', lab: '↻ Avant / arrière', btn: 'Avant / arrière', col: '#d8483f', name: 'rouge', what: 'basculer la pièce vers l’avant ou l’arrière (autour de X)' },
+    { k: 'ry', lab: '↻ Gauche / droite', btn: 'Gauche / droite', col: '#3f9b4a', name: 'vert', what: 'basculer la pièce vers la gauche ou la droite (autour de Y)' },
+    { k: 'rz', lab: '↻ À plat', btn: 'À plat', col: '#3a7bd5', name: 'bleu', what: 'tourner la pièce à plat sur le plateau (autour de Z)' }];
   const undoStack = [], redoStack = [];
   let saveTimer = 0, quotaWarned = false;
 
@@ -787,7 +790,7 @@ async function main() {
   const r2 = (v) => Math.round(v * 100) / 100;
   function applyBodySel() {
     if (selBody && !res.bodies.some((b) => b.id === selBody && !b.hidden)) selBody = null;
-    if (!selBody) rotMode = false;
+    if (!selBody) { rotMode = false; rotSnap = null; }
     viewer.selectBody(mode === 'model' ? selBody : null);
     renderBodyBar();
     if (mode === 'model' && selBody && rotMode) { viewer.setArrow(null); showRotGizmo(); }
@@ -801,14 +804,16 @@ async function main() {
     el.hidden = false;
     const B = (act, icon, label, title) => `<button class="tb" data-b="${act}" title="${title || label}">${ic(icon, 20)}<span>${label}</span></button>`;
     if (rotMode) {
-      el.innerHTML = `<div class="bb-name"><b><span class="dot" style="background:${b.color}"></span>${esc(b.name)}</b><small>Tirez un anneau : crans de 15° (Maj = libre)</small></div><div class="bb-btns">`
-        + B('rx', 'rotx', 'X +90°', 'Basculer de 90° autour de X (rouge)') + B('ry', 'roty', 'Y +90°', 'Basculer de 90° autour de Y (vert)') + B('rz', 'rot90', 'Z +90°', 'Tourner de 90° autour de Z (bleu)')
-        + B('lay', 'floor', 'Sur une face', 'Touchez la face qui doit aller sur le plateau') + B('rotend', 'check', 'Terminé') + '</div>';
+      const changed = rotSnap && JSON.stringify(rotSnap) !== JSON.stringify(doc.features);
+      const R = (r, i) => `<button class="tb rotb" data-b="${r.k}" style="--rc:${r.col}" title="+90° : ${r.what}">${ic(['rotx', 'roty', 'rot90'][i], 20)}<span>${r.btn}</span></button>`;
+      el.innerHTML = `<div class="bb-name"><b><span class="dot" style="background:${b.color}"></span>${esc(b.name)}</b><small>Tirez un anneau (crans de 15°) ou +90° :</small></div><div class="bb-btns">`
+        + ROT.map(R).join('') + B('lay', 'floor', 'Sur une face', 'Touchez la face qui doit aller sur le plateau')
+        + `<button class="tb" data-b="rotreset" title="Revenir à la position d’avant la rotation"${changed ? '' : ' disabled'}>${ic('undo', 20)}<span>Départ</span></button>` + B('rotend', 'check', 'Terminé') + '</div>';
       $$('[data-b]', el).forEach((x) => x.addEventListener('click', () => bodyAction(x.dataset.b)));
       return;
     }
     el.innerHTML = `<div class="bb-name"><b><span class="dot" style="background:${b.color}"></span>${esc(b.name)}</b><small>Glissez la pièce · flèche bleue = hauteur</small></div><div class="bb-btns">`
-      + B('copy', 'copy', 'Copier', 'Copier (Ctrl+C)') + B('paste', 'paste', 'Coller', 'Coller (Ctrl+V)') + B('rot', 'rot90', 'Pivoter', 'Faire pivoter / mettre debout') + B('floor', 'floor', 'Au sol', 'Poser sur le plateau')
+      + B('copy', 'copy', 'Copier', 'Copier (Ctrl+C)') + B('paste', 'paste', 'Coller', 'Coller (Ctrl+V)') + B('rot', 'rot90', 'Pivoter', 'Faire pivoter / mettre debout') + B('floor', 'floor', 'Au sol', 'Poser sur le plateau') + B('center', 'target', 'Centrer', 'Placer au centre du plateau (origine), posée au sol')
       + B('join', 'merge', 'Fusionner', 'Fusionner avec une autre pièce') + B('cut', 'subtract', 'Soustraire', 'Retirer une autre pièce de celle-ci')
       + B('hide', 'eyeoff', 'Masquer') + B('del', 'trash', 'Supprimer', 'Supprimer la pièce (Suppr)') + B('x', 'close', '', 'Désélectionner') + '</div>';
     $$('[data-b]', el).forEach((x) => x.addEventListener('click', () => bodyAction(x.dataset.b)));
@@ -819,8 +824,17 @@ async function main() {
     if (a === 'x') { selectBody(null); return; }
     if (a === 'copy') { clip = id; toast('Pièce copiée — Ctrl+V ou « Coller » pour la dupliquer', 2200); return; }
     if (a === 'paste') return pasteBody();
-    if (a === 'rot') { rotMode = true; applyBodySel(); return; }
-    if (a === 'rotend') { rotMode = false; applyBodySel(); return; }
+    if (a === 'rot') { rotMode = true; rotSnap = clone(doc.features); applyBodySel(); return; }
+    if (a === 'rotend') { rotMode = false; rotSnap = null; setHint(''); applyBodySel(); return; }
+    if (a === 'rotreset') {
+      if (rotSnap && JSON.stringify(rotSnap) !== JSON.stringify(doc.features)) { pushUndo(); doc.features = clone(rotSnap); refresh(); toast('Pièce remise comme avant la rotation'); }
+      return;
+    }
+    if (a === 'center') {
+      const bb = viewer.bodyBounds(id);
+      if (bb) commitMove(id, [-(bb.min[0] + bb.max[0]) / 2, -(bb.min[1] + bb.max[1]) / 2, -bb.min[2]]);
+      return;
+    }
     if (a === 'rx' || a === 'ry' || a === 'rz') return commitRotate(id, { rx: 0, ry: 1, rz: 2 }[a], 90);
     if (a === 'lay') {
       mode = 'pick'; pickAction = 'layface'; hideFaceMenu(); viewer.setRotGizmo(null);
@@ -878,10 +892,11 @@ async function main() {
     if (!bb) { viewer.setRotGizmo(null); return; }
     const c = [0, 1, 2].map((i) => (bb.min[i] + bb.max[i]) / 2);
     const size = Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
-    const onPlate = Math.abs(bb.min[2]) < 0.05, id = selBody, names = ['X (rouge)', 'Y (vert)', 'Z (bleu)'];
+    const onPlate = Math.abs(bb.min[2]) < 0.05, id = selBody;
     viewer.setRotGizmo({
-      center: c, radius: Math.max(5, Math.min(size * 0.48, viewer.sceneScale() * 0.42)),
-      onDrag: (axis, deg) => { viewer.previewRotate(id, axis, deg, c, onPlate && axis !== 2); setHint('Rotation autour de ' + names[axis] + ' : ' + deg + '°'); },
+      center: c, radius: Math.max(5, Math.min(size * 0.48, viewer.sceneScale() * 0.42)), labels: ROT.map((r) => r.lab),
+      onHover: (axis) => setHint(axis === null ? '' : 'Anneau ' + ROT[axis].name + ' : ' + ROT[axis].what + '.'),
+      onDrag: (axis, deg) => { viewer.previewRotate(id, axis, deg, c, onPlate && axis !== 2); setHint(ROT[axis].btn + ' : ' + (deg > 0 ? '+' : '') + deg + '°'); },
       onEnd: (axis, deg) => { setHint(''); if (deg) commitRotate(id, axis, deg); else applyBodySel(); },
     });
   }
@@ -1136,7 +1151,7 @@ async function main() {
       else if (e.key.toLowerCase() === 'v' && mode === 'model') { e.preventDefault(); pasteBody(); }
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && mode === 'model' && selBody) { e.preventDefault(); bodyAction('del'); }
-    if (e.key === 'Escape') { if (mode === 'pick') exitPick(); else if (mode === 'dialog') dlgCancel(); else if (rotMode) { rotMode = false; applyBodySel(); } else { closePops(); hideFaceMenu(); viewer.clearHighlight(); viewer.setEdgeSel(null); selectBody(null); } }
+    if (e.key === 'Escape') { if (mode === 'pick') exitPick(); else if (mode === 'dialog') dlgCancel(); else if (rotMode) { rotMode = false; rotSnap = null; setHint(''); applyBodySel(); } else { closePops(); hideFaceMenu(); viewer.clearHighlight(); viewer.setEdgeSel(null); selectBody(null); } }
     if (e.key === 'Enter' && mode === 'dialog' && !/^(select|textarea)$/i.test(e.target.tagName)) { const ok = $('#dlg [data-d="ok"]'); if (ok && !ok.disabled) { setTimeout(dlgOK, 120); } }
   });
 

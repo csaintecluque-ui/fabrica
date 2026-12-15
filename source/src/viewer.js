@@ -171,8 +171,13 @@ export class Viewer {
     this.rotHits = [];
     if (!spec) { this.invalidate(); return; }
     const R = spec.radius, tube = Math.max(0.25, this.sceneScale() * 0.0045), cols = [0xd8483f, 0x3f9b4a, 0x3a7bd5];
+    const css = ['#d8483f', '#3f9b4a', '#3a7bd5'], k = Math.SQRT1_2;
+    // étiquette posée sur chaque anneau, du côté visible en vue iso
+    const lab = [[0, -0.87 * R, 0.5 * R], [0.5 * R, 0, 0.87 * R], [k * R, -k * R, 0]];
+    const texts = spec.labels || ['X', 'Y', 'Z'];
     for (let a = 0; a < 3; a++) {
       const g = new THREE.Group();
+      g.userData.axis = a;
       const ring = new THREE.Mesh(new THREE.TorusGeometry(R, tube, 10, 120), new THREE.MeshBasicMaterial({ color: cols[a], depthTest: false, transparent: true, opacity: 0.92 }));
       const hit = new THREE.Mesh(new THREE.TorusGeometry(R, tube * 6, 6, 64), new THREE.MeshBasicMaterial({ visible: false }));
       hit.userData.axis = a;
@@ -182,7 +187,36 @@ export class Viewer {
       g.traverse((o) => { o.renderOrder = 21; });
       this.groups.rot.add(g);
       this.rotHits.push(hit);
-      ring.userData.axis = a;
+      ring.userData.axis = a; ring.userData.ring = true;
+      const sp = this.makeLabel(texts[a], css[a]);
+      sp.position.set(spec.center[0] + lab[a][0], spec.center[1] + lab[a][1], spec.center[2] + lab[a][2]);
+      sp.userData.axis = a; sp.renderOrder = 22;
+      this.groups.rot.add(sp);
+      this.rotHits.push(sp);
+    }
+    this.invalidate();
+  }
+  makeLabel(text, color) {
+    const dpr = 2, fs = 26 * dpr, pad = 14 * dpr, cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+    ctx.font = `600 ${fs}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+    const w = Math.ceil(ctx.measureText(text).width) + 2 * pad, h = fs + 2 * pad * 0.75;
+    cv.width = w; cv.height = h;
+    ctx.font = `600 ${fs}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+    ctx.fillStyle = color;
+    const r = h / 2; ctx.beginPath(); ctx.moveTo(r, 0); ctx.arcTo(w, 0, w, h, r); ctx.arcTo(w, h, 0, h, r); ctx.arcTo(0, h, 0, 0, r); ctx.arcTo(0, 0, w, 0, r); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(text, pad, h / 2 + dpr);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false, transparent: true });
+    const sp = new THREE.Sprite(mat);
+    const sh = 0.036; sp.scale.set((sh * w) / h, sh, 1);
+    sp.center.set(0.5, 0.5);
+    return sp;
+  }
+  // met en avant un anneau (null = tous)
+  rotFocus(axis) {
+    for (const o of this.groups.rot.children) {
+      const on = axis === null || o.userData.axis === axis;
+      o.traverse((q) => { if (q.material && q.material.visible !== false) q.material.opacity = on ? (q.isSprite ? 1 : 0.95) : 0.22; });
     }
     this.invalidate();
   }
@@ -218,10 +252,20 @@ export class Viewer {
       drag = { id: e.pointerId, axis, a0: this.rotAngle(axis, e.clientX, e.clientY), acc: 0, last: null, deg: 0 };
       drag.last = drag.a0;
       this.dragging = true;
-      this.groups.rot.children.forEach((g, i) => { g.visible = i === axis; });
+      this.groups.rot.children.forEach((g) => { g.visible = g.userData.axis === axis; });
+      this.rotFocus(axis);
+      cv.style.cursor = 'grabbing';
+      this.rot.onHover && this.rot.onHover(axis);
       this.invalidate();
     }, true);
+    let hover = null;
     cv.addEventListener('pointermove', (e) => {
+      if (!drag && this.rot && this.rotHits.length && e.pointerType === 'mouse' && !e.buttons) {
+        this.ray(e.clientX, e.clientY);
+        const h = this.raycaster.intersectObjects(this.rotHits, false)[0], ax = h ? h.object.userData.axis : null;
+        if (ax !== hover) { hover = ax; this.rotFocus(ax); cv.style.cursor = ax === null ? '' : 'grab'; this.rot.onHover && this.rot.onHover(ax); }
+        return;
+      }
       if (!drag || e.pointerId !== drag.id) return;
       e.stopImmediatePropagation();
       const a = this.rotAngle(drag.axis, e.clientX, e.clientY);
@@ -238,10 +282,12 @@ export class Viewer {
       const d = drag; drag = null;
       this.controls.enabled = true;
       setTimeout(() => { this.dragging = false; }, 0);
-      if (this.rot) { this.groups.rot.children.forEach((g) => { g.visible = true; }); this.rot.onEnd && this.rot.onEnd(d.axis, d.deg); }
+      cv.style.cursor = '';
+      if (this.rot) { this.groups.rot.children.forEach((g) => { g.visible = true; }); this.rotFocus(null); this.rot.onEnd && this.rot.onEnd(d.axis, d.deg); }
     };
     cv.addEventListener('pointerup', end, true);
     cv.addEventListener('pointercancel', end, true);
+    cv.addEventListener('pointerleave', () => { if (!drag && hover !== null) { hover = null; this.rotFocus(null); cv.style.cursor = ''; this.rot && this.rot.onHover && this.rot.onHover(null); } });
   }
   bodyBounds(id) {
     const it = this.items.find((q) => q.id === id);
