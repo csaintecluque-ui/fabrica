@@ -11,6 +11,7 @@ import { N, parseField } from './expr.js';
 import { local2world } from './geom.js';
 import { GENS, GEN_CATS, genDefaults, genFieldOn, buildGen } from './gens.js';
 import { parseSTL, parse3MF, packMesh } from './importers.js';
+import { scadRun, scadStop, scadBusy, setScadWorkerFactory, normParams, fallbackParams, parseParamValue, scadDiagnose, scadCleanLog, scadPrompt, SCAD_EXAMPLE, ENGINE, setScadEngine } from './scad.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -18,7 +19,7 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v, d = 2) => (typeof v === 'number' && isFinite(v) ? String(+v.toFixed(d)).replace('.', ',') : String(v ?? ''));
 const LS = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } } };
-const TYPE_ICON = { sketch: 'sketch', fillet: 'fillet3', chamfer: 'chamfer3', shell: 'shell', mirror: 'mirror3', pattern: 'pattern', move: 'move', gen: 'magic', import: 'import', loft: 'loft', sweep: 'sweep', smooth: 'roundall', combine: 'merge', remove: 'trash' };
+const TYPE_ICON = { sketch: 'sketch', fillet: 'fillet3', chamfer: 'chamfer3', shell: 'shell', mirror: 'mirror3', pattern: 'pattern', move: 'move', gen: 'magic', import: 'import', scad: 'code', loft: 'loft', sweep: 'sweep', smooth: 'roundall', combine: 'merge', remove: 'trash' };
 const featIcon = (f) => (f.type === 'extrude' ? (f.kind === 'revolve' ? 'revolve' : f.src === 'face' ? 'pull' : f.src === 'hole' ? 'hole' : 'extrude') : f.type === 'fillet' ? (f.kind === 'chamfer' ? 'chamfer3' : 'fillet3') : TYPE_ICON[f.type] || 'cube');
 
 async function main() {
@@ -265,6 +266,7 @@ async function main() {
     if (f.type === 'move') return openMove(f.id);
     if (f.type === 'gen') return openGen(f.kind, f.id);
     if (f.type === 'import') return openImport(f.id);
+    if (f.type === 'scad') return openScad(f.id);
     if (f.type === 'loft') return openLoft(f.id);
     if (f.type === 'sweep') return openSweep(f.id);
     if (f.type === 'smooth') return openSmooth(f.id);
@@ -440,6 +442,250 @@ async function main() {
     } catch (e) { toast('Import impossible : ' + e.message, 8000); }
   }
   function openImport(featId) { startDialog({ type: 'import', f: clone(doc.features.find((x) => x.id === featId)), isNew: false }); }
+  // ---------- script OpenSCAD ----------
+  let scadTimer = 0, scadTick = 0, scadPending = false;
+  function openScad(featId) {
+    let f;
+    if (featId) f = clone(doc.features.find((x) => x.id === featId));
+    else {
+      let draft = {};
+      try { draft = JSON.parse(LS.get('fabrica:scad-draft') || '{}') || {}; } catch (e) { draft = {}; }
+      f = { id: uid('c'), type: 'scad', name: '', label: 'Script', desc: draft.desc || '', code: draft.code || '', vals: {}, params: [], mesh: null, center: true, split: false, at: [0, 0, 0] };
+    }
+    const d = { type: 'scad', f, isNew: !featId, run: null, paramsCode: featId ? f.code : null };
+    if (startDialog(d) && !featId && f.code.trim()) scadGenerate(true);
+  }
+  function scadSaveDraft() { const d = dlg; if (d && d.type === 'scad' && d.isNew) LS.set('fabrica:scad-draft', JSON.stringify({ desc: d.f.desc || '', code: d.f.code || '' })); }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* repli ci-dessous */ }
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  const scadVal = (f, p) => { const v = f.vals && f.vals[p.name]; return v === undefined || v === null ? p.init : v; };
+  const vecTxt = (v) => (Array.isArray(v) ? v.map((x) => fmt(x, 4)).join('; ') : String(v ?? ''));
+  function scadParamsHTML(f) {
+    const ps = f.params || [];
+    if (!ps.length) return '';
+    let h = `<div class="scad-ph"><b>Réglages du script</b><span class="grow"></span>${Object.keys(f.vals || {}).length ? '<button class="btn xs" data-sa="reset">Valeurs d’origine</button>' : ''}</div><div class="genform scad-params">`;
+    let group = '';
+    for (const p of ps) {
+      if (p.group && p.group !== group) { group = p.group; h += `<div class="scad-group">${esc(group)}</div>`; }
+      const v = scadVal(f, p), lab = `<span title="${esc(p.name)}">${esc(p.caption || p.name)}</span>`, k = esc(p.name);
+      if (p.options) h += `<label class="fld">${lab}<select data-sp="${k}">${p.options.map(([o, l]) => `<option value="${esc(o)}" ${String(o) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+      else if (p.type === 'bool') h += `<label class="chk scad-bool"><input type="checkbox" data-sp="${k}" ${v ? 'checked' : ''}>${lab}</label>`;
+      else if (p.type === 'number' && isFinite(p.min) && isFinite(p.max) && p.max > p.min) {
+        const step = p.step || (Number.isInteger(p.min) && Number.isInteger(p.max) && Number.isInteger(+v) ? 1 : (p.max - p.min) / 100);
+        h += `<div class="fld wide">${lab}<div class="scad-rng"><input type="range" data-spr="${k}" min="${p.min}" max="${p.max}" step="${step}" value="${+v}"><input type="text" data-sp="${k}" value="${esc(fmt(+v, 4))}" inputmode="decimal" autocomplete="off"></div></div>`;
+      } else if (p.type === 'number') h += `<label class="fld">${lab}<input type="text" data-sp="${k}" value="${esc(fmt(+v, 4))}" inputmode="decimal" autocomplete="off"></label>`;
+      else if (p.type === 'vector') h += `<label class="fld">${lab}<input type="text" data-sp="${k}" value="${esc(vecTxt(v))}" autocomplete="off" placeholder="x; y; z"></label>`;
+      else h += `<label class="fld wide">${lab}<input type="text" data-sp="${k}" value="${esc(v)}" autocomplete="off"></label>`;
+    }
+    return h + '</div>';
+  }
+  function scadStatusHTML(d) {
+    const r = d.run, f = d.f;
+    const line = (h) => `<div class="scad-line">${h}</div>`;
+    if (!r) return line(f.mesh ? `${ic('check', 16)}<span>Pièce prête. Modifiez le script ou les réglages : elle se recalcule.</span>` : `<span>Collez un script puis touchez « Générer ».</span>`);
+    if (r.state === 'busy') {
+      const sec = Math.floor((Date.now() - r.t0) / 1000);
+      const txt = r.stage === 'download' ? 'Téléchargement du moteur OpenSCAD (une seule fois) : ' + (r.total ? Math.min(100, Math.round((100 * r.loaded) / r.total)) + ' %' : (r.loaded / 1048576).toFixed(1) + ' Mo')
+        : r.stage === 'compile' ? 'Préparation du moteur OpenSCAD…' : r.stage === 'params' ? 'Lecture des réglages du script…' : 'Calcul de la pièce' + (sec >= 1 ? ' — ' + sec + ' s' : '…');
+      return line(`<span class="spin"></span><span data-st>${txt}</span><button class="btn xs" data-sa="stop">${ic('stop', 14)}<span>Arrêter</span></button>`);
+    }
+    if (r.state === 'stopped') return line(`<span>Calcul arrêté. Simplifiez le script (moins de $fn, moins d’éléments) puis relancez.</span>`);
+    if (r.state === 'ok') {
+      const w = r.warnings && r.warnings.length;
+      return line(`${ic('check', 16)}<span>Pièce générée en ${fmt(Math.max(0.1, r.ms / 1000), 1)} s — ${Math.round(r.tris).toLocaleString('fr-FR')} triangles${w ? ` — ${w} avertissement${w > 1 ? 's' : ''}` : ''}</span>`) + scadLogHTML(r.log);
+    }
+    const errs = (r.errors || []).slice(0, 4);
+    return `<div class="scad-errh">${ic('warn', 16)}<b>${esc(r.hint || 'Le script n’a pas pu être exécuté.')}</b></div>`
+      + (errs.length ? `<pre class="scad-err">${esc(errs.join('\n'))}</pre>` : '')
+      + `<div class="scad-row">${(r.lineNums || []).length ? `<button class="btn xs" data-sa="goto" data-line="${r.lineNums[0]}">Voir la ligne ${r.lineNums[0]}</button>` : ''}${r.errors && r.errors.length ? `<button class="btn xs" data-sa="copyerr">${ic('copy', 14)}<span>Copier l’erreur pour l’IA</span></button>` : ''}</div>` + scadLogHTML(r.log);
+  }
+  const scadLogHTML = (log) => (log && log.length ? `<details class="scad-log"><summary>Messages d’OpenSCAD (${log.length})</summary><pre>${esc(log.join('\n'))}</pre></details>` : '');
+  function scadDialogHTML(d) {
+    const f = d.f, share = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches;
+    return `<div class="scad" id="scadBox">`
+      + `<div class="scad-step"><div class="scad-sh"><b>1</b><span>Décrivez la pièce pour une IA (Claude, ChatGPT…)</span></div>`
+      + `<textarea class="scad-desc" data-sd rows="3" placeholder="Ex. : support mural pour 3 tournevis, trous de 8 mm, fixé par 2 vis de 4 mm">${esc(f.desc || '')}</textarea>`
+      + `<div class="scad-row"><button class="btn sm" data-sa="prompt">${ic('copy', 16)}<span>Copier la consigne pour l’IA</span></button>${share ? `<button class="btn sm" data-sa="share">${ic('share', 16)}<span>Envoyer…</span></button>` : ''}</div></div>`
+      + `<div class="scad-step"><div class="scad-sh"><b>2</b><span>Collez le script qu’elle vous renvoie</span></div>`
+      + `<textarea class="scad-code" data-sc rows="10" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" placeholder="// script OpenSCAD">${esc(f.code || '')}</textarea>`
+      + `<div class="scad-row"><button class="btn sm" data-sa="paste">${ic('paste', 16)}<span>Coller</span></button><button class="btn sm" data-sa="file">${ic('folder', 16)}<span>Fichier .scad</span></button><button class="btn sm" data-sa="example">Exemple</button><span class="grow"></span><button class="btn sm primary" data-sa="run" ${d.run && d.run.state === 'busy' ? 'disabled' : ''}>${ic('play', 16)}<span>Générer</span></button></div></div>`
+      + `<div class="scad-status ${d.run ? d.run.state : 'idle'}" id="scadStatus">${scadStatusHTML(d)}</div>`
+      + `<div id="scadParams">${scadParamsHTML(f)}</div>`
+      + `<details class="scad-opts" ${d.optsOpen ? 'open' : ''}><summary>Nom et placement</summary><label class="fld"><span>Nom de la pièce</span><input type="text" data-k="label" value="${esc(f.label || '')}"></label>`
+      + chkH('center', 'Centrer et poser sur le plateau', f.center !== false) + chkH('split', 'Faire une pièce de chaque morceau détaché (ex. boîte et couvercle)', !!f.split) + `</details>`
+      + `<div class="note">Moteur : OpenSCAD ${ENGINE.version}, téléchargé une fois (≈ 11 Mo) puis utilisable hors ligne. Le script reste modifiable : touchez la pièce dans l’historique.</div>`
+      + `</div>`;
+  }
+  function updateScadStatus() {
+    const d = dlg;
+    if (!d || d.type !== 'scad') return;
+    const el = $('#scadStatus');
+    if (el) {
+      const open = !!$('details.scad-log[open]', el);
+      el.className = 'scad-status ' + (d.run ? d.run.state : 'idle');
+      el.innerHTML = scadStatusHTML(d);
+      if (open) { const det = $('details.scad-log', el); if (det) det.open = true; }
+    }
+    const rb = $('#dlg [data-sa="run"]');
+    if (rb) rb.disabled = !!(d.run && d.run.state === 'busy');
+    const ok = $('#dlg [data-d="ok"]');
+    if (ok) ok.disabled = !!(d.run && d.run.state === 'busy') || !d.f.mesh;
+    clearInterval(scadTick);
+    if (d.run && d.run.state === 'busy') scadTick = setInterval(() => { const s = $('#scadStatus [data-st]'); if (!dlg || dlg !== d || !d.run || d.run.state !== 'busy') { clearInterval(scadTick); return; } if (s && d.run.stage === 'render') s.textContent = 'Calcul de la pièce — ' + Math.floor((Date.now() - d.run.t0) / 1000) + ' s'; }, 500);
+  }
+  function renderScadParams() { const el = $('#scadParams'); if (el && dlg && dlg.type === 'scad') el.innerHTML = scadParamsHTML(dlg.f); }
+  function scadSoon(full, ms = 450) { clearTimeout(scadTimer); scadPending = true; scadTimer = setTimeout(() => scadGenerate(full), ms); }
+  async function scadGenerate(full) {
+    clearTimeout(scadTimer); scadPending = false;
+    const d = dlg;
+    if (!d || d.type !== 'scad') return;
+    const f = d.f, code = String(f.code || '');
+    if (!code.trim()) { d.run = { state: 'error', hint: 'Collez d’abord un script OpenSCAD dans la zone 2.' }; updateScadStatus(); return; }
+    const wantParams = !!full || code !== d.paramsCode;
+    const names = wantParams ? null : new Set((f.params || []).map((p) => p.name));
+    const vals = {};
+    for (const [k, v] of Object.entries(f.vals || {})) if (v !== null && v !== undefined && (!names || names.has(k))) vals[k] = v;
+    d.run = { state: 'busy', stage: 'start', t0: Date.now() };
+    updateScadStatus();
+    let m;
+    try {
+      m = await scadRun({ code, vals, wantParams }, (p) => {
+        if (dlg !== d || !d.run || d.run.state !== 'busy') return;
+        d.run.stage = p.stage; d.run.loaded = p.loaded; d.run.total = p.total;
+        if (p.stage !== 'download' || !$('#scadStatus [data-st]')) updateScadStatus();
+        else $('#scadStatus [data-st]').textContent = 'Téléchargement du moteur OpenSCAD (une seule fois) : ' + (p.total ? Math.min(100, Math.round((100 * p.loaded) / p.total)) + ' %' : (p.loaded / 1048576).toFixed(1) + ' Mo');
+      });
+    } catch (e) {
+      if (e.superseded || dlg !== d) return;
+      d.run = e.stopped ? { state: 'stopped' } : { state: 'error', hint: e.message };
+      updateScadStatus();
+      return;
+    }
+    if (dlg !== d) return;
+    if (wantParams) {
+      let ps = m.params ? normParams(m.params) : [];
+      if (!ps.length) ps = fallbackParams(code); // moteur muet : lecture simple des variables en tête de fichier
+      f.params = ps; d.paramsCode = code;
+      const keep = new Set(ps.map((p) => p.name));
+      for (const k of Object.keys(f.vals || {})) if (!keep.has(k)) delete f.vals[k];
+      renderScadParams();
+      // nom de la pièce : première ligne de commentaire du script
+      const c1 = /^\s*\/\/\s*(.+)/.exec(code);
+      if (c1 && (!f.label || f.label === 'Script' || f.autoLabel)) { f.label = c1[1].trim().slice(0, 48); f.autoLabel = true; const li = $('#dlg input[data-k="label"]'); if (li) li.value = f.label; }
+    }
+    const diag = scadDiagnose(m.log || []), log = scadCleanLog(m.log || []);
+    if (!m.stl) {
+      d.run = { state: 'error', ...diag, errors: diag.problems, hint: diag.hint || (diag.errors.length ? 'OpenSCAD signale une erreur dans le script.' : 'Le script n’a produit aucune pièce.'), log };
+      updateScadStatus();
+      return;
+    }
+    let o;
+    try { o = parseSTL(m.stl)[0]; }
+    catch (e) { d.run = { state: 'error', hint: 'Résultat illisible : ' + e.message, log }; updateScadStatus(); return; }
+    if (!o || !o.tris.length) { d.run = { state: 'error', hint: 'Le script ne produit aucune forme : la pièce est vide.', log }; updateScadStatus(); return; }
+    const first = !f.mesh;
+    f.mesh = packMesh(o.verts, o.tris);
+    d.run = { state: 'ok', ms: m.ms, tris: o.tris.length / 3, warnings: diag.warnings, log };
+    updateScadStatus();
+    preview();
+    if (first) viewer.fit();
+  }
+  function scadGotoLine(n) {
+    const ta = $('#dlg [data-sc]');
+    if (!ta) return;
+    const lines = ta.value.split('\n');
+    n = Math.max(1, Math.min(lines.length, n));
+    let a = 0;
+    for (let i = 0; i < n - 1; i++) a += lines[i].length + 1;
+    ta.focus();
+    ta.setSelectionRange(a, a + lines[n - 1].length);
+    const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18;
+    ta.scrollTop = Math.max(0, (n - 3) * lh);
+  }
+  function scadSetCode(code) {
+    const d = dlg; if (!d || d.type !== 'scad') return;
+    // extrait le bloc de code si l'IA a répondu avec du texte autour
+    const fence = /```[a-zA-Z]*\s*\n([\s\S]*?)```/.exec(code);
+    d.f.code = (fence ? fence[1] : code).replace(/\r\n/g, '\n').replace(/\s+$/, '') + '\n';
+    d.f.vals = {};
+    const ta = $('#dlg [data-sc]'); if (ta) ta.value = d.f.code;
+    scadSaveDraft();
+    scadGenerate(true);
+  }
+  function bindScad(el) {
+    const d = dlg, f = d.f, box = $('#scadBox', el);
+    const desc = $('[data-sd]', box), code = $('[data-sc]', box);
+    desc.addEventListener('input', () => { f.desc = desc.value; scadSaveDraft(); });
+    code.addEventListener('input', (e) => {
+      f.code = code.value; scadSaveDraft();
+      if (e.inputType === 'insertFromPaste' && code.value.length > 20) { const v = code.value; if (/```/.test(v)) scadSetCode(v); else { f.vals = {}; scadSoon(true, 150); } }
+    });
+    code.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const a = code.selectionStart, b = code.selectionEnd; code.setRangeText('  ', a, b, 'end'); f.code = code.value; }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); scadGenerate(false); }
+    });
+    box.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-sa]');
+      if (!b) return;
+      const a = b.dataset.sa;
+      if (a === 'prompt') { const ok = await copyText(scadPrompt({ desc: f.desc, plate: doc.plate })); toast(ok ? 'Consigne copiée : collez-la dans votre IA, puis rapportez son script en zone 2.' : 'Copie impossible : sélectionnez le texte à la main.', 4500); }
+      else if (a === 'share') { try { await navigator.share({ text: scadPrompt({ desc: f.desc, plate: doc.plate }) }); } catch (er) { /* annulé */ } }
+      else if (a === 'paste') {
+        let t = '';
+        try { t = await navigator.clipboard.readText(); } catch (er) { t = ''; }
+        if (t && t.trim()) scadSetCode(t);
+        else { code.focus(); toast('Collez le script dans la zone 2 (appui long puis « Coller », ou Ctrl+V).', 4500); }
+      } else if (a === 'file') {
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = '.scad,.txt,text/plain';
+        inp.onchange = async () => { const file = inp.files && inp.files[0]; if (!file) return; try { scadSetCode(await file.text()); if (!f.label || f.label === 'Script' || f.autoLabel) { f.label = file.name.replace(/\.(scad|txt)$/i, ''); const li = $('#dlg input[data-k="label"]'); if (li) li.value = f.label; } } catch (er) { toast('Fichier illisible : ' + er.message, 5000); } };
+        inp.click();
+      } else if (a === 'example') {
+        if (f.code.trim() && f.code !== SCAD_EXAMPLE && !confirm('Remplacer le script actuel par l’exemple ?')) return;
+        scadSetCode(SCAD_EXAMPLE);
+      } else if (a === 'run') scadGenerate(true);
+      else if (a === 'stop') scadStop();
+      else if (a === 'reset') { f.vals = {}; renderScadParams(); scadGenerate(false); }
+      else if (a === 'goto') scadGotoLine(+b.dataset.line);
+      else if (a === 'copyerr') {
+        const r = d.run || {};
+        const txt = 'Ton script OpenSCAD donne cette erreur dans OpenSCAD ' + ENGINE.version + ' :\n' + (r.errors || []).join('\n') + '\nCorrige-le en respectant les mêmes règles et renvoie le script complet.';
+        const ok = await copyText(txt);
+        toast(ok ? 'Erreur copiée : collez-la à votre IA.' : 'Copie impossible.', 3500);
+      }
+    });
+    const onParam = (inp, fromRange) => {
+      const name = fromRange ? inp.dataset.spr : inp.dataset.sp;
+      const p = (f.params || []).find((q) => q.name === name);
+      if (!p) return;
+      let v;
+      if (inp.type === 'checkbox') v = inp.checked;
+      else if (inp.tagName === 'SELECT') { const o = p.options.find(([x]) => String(x) === inp.value); v = o ? o[0] : inp.value; }
+      else v = fromRange ? +inp.value : parseParamValue(p, inp.value);
+      const field = inp.tagName === 'INPUT' && inp.type === 'text' ? inp : null;
+      if (v === null) { if (field) field.classList.add('bad'); return; }
+      if (field) field.classList.remove('bad');
+      if (fromRange) { const t = $(`#scadParams input[data-sp="${CSS.escape(name)}"]`); if (t) t.value = fmt(v, 4); }
+      else if (inp.type === 'text') { const rg = $(`#scadParams input[data-spr="${CSS.escape(name)}"]`); if (rg) rg.value = v; }
+      f.vals = f.vals || {};
+      if (JSON.stringify(v) === JSON.stringify(p.init)) delete f.vals[name]; else f.vals[name] = v;
+      scadSoon(false, fromRange ? 250 : 450);
+    };
+    const pbox = $('#scadParams', box);
+    pbox.addEventListener('input', (e) => { const t = e.target; if (t.matches('input[data-spr]')) onParam(t, true); else if (t.matches('input[type=text][data-sp]')) onParam(t, false); });
+    pbox.addEventListener('change', (e) => { const t = e.target; if (t.matches('select[data-sp], input[type=checkbox][data-sp]')) onParam(t, false); });
+    const opts = $('details.scad-opts', box); if (opts) opts.addEventListener('toggle', () => { d.optsOpen = opts.open; });
+    const lab = $('input[data-k="label"]', box); if (lab) lab.addEventListener('input', () => { f.autoLabel = false; });
+    updateScadStatus();
+  }
   function userSketches(exclude) { return doc.features.filter((x) => x.type === 'sketch' && !x.auto && x.id !== exclude); }
   function openLoft(featId) {
     const sks = userSketches();
@@ -474,7 +720,7 @@ async function main() {
   function renderDlg() {
     const el = $('#dlg'), d = dlg, f = d.f;
     el.hidden = false;
-    el.classList.toggle('wide', d.type === 'genpick');
+    el.classList.toggle('wide', d.type === 'genpick' || d.type === 'scad');
     const head = (icon, title) => `<div class="dlg-h">${ic(icon)}<span>${title}</span><span class="grow"></span><button class="ib" data-d="x">${ic('close')}</button></div>`;
     const foot = (ok = 'OK') => `<div class="dlg-err" id="dlgErr" hidden></div><div class="dlg-btns"><button class="btn" data-d="x">Annuler</button><button class="btn primary" data-d="ok">${ic('check', 18)}<span>${ok}</span></button></div>`;
     let h = '';
@@ -539,6 +785,8 @@ async function main() {
         if (opts) return `<label class="fld" data-gf="${k}"><span>${label}</span><select data-gk="${k}" data-num>${opts.map(([o, l]) => `<option value="${o}" ${+v === +o ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
         return `<label class="fld" data-gf="${k}"><span>${label}</span><input type="text" data-gk="${k}" value="${esc(fmt(v, 4))}" inputmode="decimal" autocomplete="off"></label>`;
       }).join('') + '</div>' + foot(d.isNew ? 'Créer' : 'OK');
+    } else if (d.type === 'scad') {
+      h = head('code', 'Script OpenSCAD') + scadDialogHTML(d) + foot(d.isNew ? 'Créer' : 'OK');
     } else if (d.type === 'import') {
       h = head('import', 'Pièce importée') + `<div class="note">${esc(f.file || '')}</div><label class="fld"><span>Nom</span><input type="text" data-k="label" value="${esc(f.label || '')}"></label>` + numH('scale', 'Échelle (%)', f.scale)
         + chkH('center', 'Centrer et poser sur le plateau', f.center !== false) + foot();
@@ -581,6 +829,7 @@ async function main() {
       renderDlg(); preview();
     }));
     $$('[data-gen]', el).forEach((b) => b.addEventListener('click', () => openGen(b.dataset.gen)));
+    if (d.type === 'scad') bindScad(el);
     $$('[data-gk]', el).forEach((i) => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { f.p[i.dataset.gk] = i.hasAttribute('data-str') ? i.value : i.tagName === 'SELECT' ? (i.hasAttribute('data-num') ? +i.value : i.value) : parseField(i.value); syncGenFields(); previewSoon(); }));
     syncGenFields();
     $$('[data-imgpick]', el).forEach((b) => b.addEventListener('click', () => {
@@ -629,7 +878,7 @@ async function main() {
       preview();
     }));
     $$('[data-e]', el).forEach((b) => b.addEventListener('click', () => { if (d.type === 'move') delete f.face; else if (d.type === 'fillet') f.edges = []; else f.faces = []; renderDlg(); preview(); }));
-    const first = $('input[data-k]', el); if (first && d.isNew && matchMedia('(pointer: fine)').matches) { first.focus(); first.select(); }
+    const first = $('input[data-k]', el); if (first && d.isNew && d.type !== 'scad' && matchMedia('(pointer: fine)').matches) { first.focus(); first.select(); }
   }
   function updateZoneCount() {
     const z = $('#zcount'); if (!z || !dlg || dlg.type !== 'extrude') return;
@@ -657,6 +906,7 @@ async function main() {
     viewer.setBodies(prevRes.bodies);
     let err = prevRes.status[f.id] && prevRes.status[f.id].ok === false ? prevRes.status[f.id].msg : '';
     if (!err && prevRes.status[f.id] && prevRes.status[f.id].warn) err = prevRes.status[f.id].warn;
+    if (d.type === 'scad' && !f.mesh) err = '';
     viewer.setGhost(null); viewer.setRegions(null); viewer.setArrow(null); viewer.setEdgeSel(null);
     const sk = (d.sk && d.sk.id === f.sketch) ? d.sk : doc.features.find((x) => x.id === f.sketch);
     if ((d.type === 'extrude' || d.type === 'pull' || d.type === 'hole') && sk) {
@@ -702,6 +952,7 @@ async function main() {
   }
   function closeDlg() {
     clearTimeout(prevTimer);
+    if (dlg && dlg.type === 'scad') { clearTimeout(scadTimer); scadPending = false; clearInterval(scadTick); if (scadBusy()) scadStop(); }
     if (prevRes) prevRes.dispose();
     if (dlg && dlg.base) dlg.base.dispose();
     prevRes = null; dlg = null; mode = 'model';
@@ -711,6 +962,7 @@ async function main() {
   function dlgCancel() { if (dlg && dlg.type === 'genpick') { $('#dlg').hidden = true; dlg = null; mode = 'model'; return; } closeDlg(); refresh(); }
   function dlgOK() {
     const d = dlg, f = d.f;
+    if (d.type === 'scad' && (scadBusy() || scadPending)) { toast('Patientez : la pièce se recalcule…', 2200); return; }
     if (d.type === 'fillet' && !f.edges.length) { toast('Touchez au moins une arête'); return; }
     pushUndo();
     if (d.isNew) {
@@ -718,8 +970,8 @@ async function main() {
       else if (d.type === 'hole') f.name = counterName('hole', 'Trou');
       else if (d.type === 'pull') f.name = counterName('pull', 'Tirer');
       else if (d.type === 'fillet') f.name = counterName(f.kind, f.kind === 'chamfer' ? 'Chanfrein' : 'Congé');
-      else if (d.type === 'gen') {
-        f.name = counterName('gen_' + f.kind, GENS[f.kind].label.replace(/\s*\(.*\)$/, ''));
+      else if (d.type === 'gen' || d.type === 'scad') {
+        f.name = d.type === 'scad' ? counterName('scad', 'Script') : counterName('gen_' + f.kind, GENS[f.kind].label.replace(/\s*\(.*\)$/, ''));
         // placer à côté des pièces existantes
         const others = res.bodies.filter((b) => !b.hidden);
         if (others.length && prevRes) {
@@ -739,7 +991,8 @@ async function main() {
     }
     selId = f.id;
     const wasExtrude = d.type === 'extrude' && d.isNew && f.kind !== 'revolve';
-    closeDlg(); refresh(d.type === 'gen' && d.isNew ? { fit: true } : undefined);
+    if (d.type === 'scad') LS.set('fabrica:scad-draft', '');
+    closeDlg(); refresh((d.type === 'gen' || d.type === 'scad') && d.isNew ? { fit: true } : undefined);
     if (wasExtrude) {
       const sk = doc.features.find((x) => x.id === f.sketch), left = sk && leftoverRegions(sk);
       if (left && left.length) {
@@ -1126,6 +1379,7 @@ async function main() {
     else if (t === 'move') openMove();
     else if (t === 'gen') openGenPicker();
     else if (t === 'import') $('#fileMesh').click();
+    else if (t === 'scad') openScad();
     else if (t === 'loft') openLoft();
     else if (t === 'sweep') openSweep();
     else if (t === 'smooth') openSmooth();
@@ -1151,7 +1405,9 @@ async function main() {
       else if (e.key.toLowerCase() === 'v' && mode === 'model') { e.preventDefault(); pasteBody(); }
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && mode === 'model' && selBody) { e.preventDefault(); bodyAction('del'); }
+    if (e.key === 'Escape' && mode === 'dialog' && /^textarea$/i.test(e.target.tagName)) { e.target.blur(); return; }
     if (e.key === 'Escape') { if (mode === 'pick') exitPick(); else if (mode === 'dialog') dlgCancel(); else if (rotMode) { rotMode = false; rotSnap = null; setHint(''); applyBodySel(); } else { closePops(); hideFaceMenu(); viewer.clearHighlight(); viewer.setEdgeSel(null); selectBody(null); } }
+    if (e.key === 'Enter' && mode === 'dialog' && dlg && dlg.type === 'scad' && e.target.closest && e.target.closest('#scadParams')) { e.preventDefault(); scadGenerate(false); return; }
     if (e.key === 'Enter' && mode === 'dialog' && !/^(select|textarea)$/i.test(e.target.tagName)) { const ok = $('#dlg [data-d="ok"]'); if (ok && !ok.disabled) { setTimeout(dlgOK, 120); } }
   });
 
@@ -1164,7 +1420,7 @@ async function main() {
   document.body.dataset.ready = '1';
   window.__fabrica = {
     get doc() { return doc; }, get res() { return res; }, get mode() { return mode; }, get dlg() { return dlg; }, viewer, sketcher, refresh, loadExample, undo, redo, export3MF, exportSTL,
-    setDoc(d) { doc = normalize(d); refresh({ fit: true }); }, preview: () => preview(), dlgOK: () => dlgOK(),
+    setDoc(d) { doc = normalize(d); refresh({ fit: true }); }, preview: () => preview(), dlgOK: () => dlgOK(), setScadWorkerFactory, setScadEngine,
   };
 }
 

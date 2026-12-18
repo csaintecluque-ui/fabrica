@@ -38,6 +38,7 @@
             <li>Touchez une <b>face</b> (esquisse, trou, tirer, coque) ou une <b>arête</b> (congé, chanfrein).</li>
             <li>Les cotes acceptent des <b>formules</b> (<i>largeur/2 + 3</i>) via le panneau Paramètres.</li>
             <li><b>Assistants</b> : boîte à couvercle, vis et écrou, charnière, engrenage… en quelques cotes. <b>Importer</b> un STL ou 3MF pour le modifier.</li>
+            <li><b>Script</b> : décrivez une pièce à une IA, collez le script OpenSCAD qu’elle écrit, Fabrica fabrique la pièce et ses réglages.</li>
             <li><b>Exporter en 3MF</b> : chaque pièce arrive séparément dans OrcaSlicer.</li>
           </ol>
           <div class="btns"><button id="wStart" class="btn primary">Dessiner une esquisse</button><button id="wEx" class="btn">Voir l'exemple</button><button id="wClose" class="btn">Fermer</button></div>
@@ -46,6 +47,7 @@
       <div id="tools" class="float">
         <button class="tb hl" data-t="gen" title="Pièces toutes faites : boîte, vis, charnière, engrenage…">__IC_MAGIC__<span>Assistants</span></button>
         <button class="tb" data-t="import" title="Importer un STL ou un 3MF">__IC_IMPORT__<span>Importer</span></button>
+        <button class="tb" data-t="scad" title="Pièce créée par un script OpenSCAD (écrit par vous ou par une IA)">__IC_CODE__<span>Script</span></button>
         <span class="tsep"></span>
         <button class="tb" data-t="sketch" title="Nouvelle esquisse">__IC_SKETCH__<span>Esquisse</span></button>
         <button class="tb" data-t="extrude" title="Extruder une esquisse">__IC_EXTRUDE__<span>Extruder</span></button>
