@@ -11,7 +11,7 @@ import { N, parseField } from './expr.js';
 import { local2world } from './geom.js';
 import { GENS, GEN_CATS, genDefaults, genFieldOn, buildGen } from './gens.js';
 import { parseSTL, parse3MF, packMesh } from './importers.js';
-import { scadRun, scadStop, scadBusy, setScadWorkerFactory, normParams, fallbackParams, parseParamValue, scadDiagnose, scadPrompt, SCAD_EXAMPLE, ENGINE, setScadEngine } from './scad.js';
+import { scadRun, scadStop, scadBusy, setScadWorkerFactory, normParams, fallbackParams, parseParamValue, scadDiagnose, scadCleanLog, scadPrompt, SCAD_EXAMPLE, ENGINE, setScadEngine } from './scad.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -581,19 +581,19 @@ async function main() {
       const c1 = /^\s*\/\/\s*(.+)/.exec(code);
       if (c1 && (!f.label || f.label === 'Script' || f.autoLabel)) { f.label = c1[1].trim().slice(0, 48); f.autoLabel = true; const li = $('#dlg input[data-k="label"]'); if (li) li.value = f.label; }
     }
-    const diag = scadDiagnose(m.log || []);
+    const diag = scadDiagnose(m.log || []), log = scadCleanLog(m.log || []);
     if (!m.stl) {
-      d.run = { state: 'error', ...diag, hint: diag.hint || (diag.errors.length ? 'OpenSCAD signale une erreur dans le script.' : 'Le script n’a produit aucune pièce.'), log: m.log };
+      d.run = { state: 'error', ...diag, errors: diag.problems, hint: diag.hint || (diag.errors.length ? 'OpenSCAD signale une erreur dans le script.' : 'Le script n’a produit aucune pièce.'), log };
       updateScadStatus();
       return;
     }
     let o;
     try { o = parseSTL(m.stl)[0]; }
-    catch (e) { d.run = { state: 'error', hint: 'Résultat illisible : ' + e.message, log: m.log }; updateScadStatus(); return; }
-    if (!o || !o.tris.length) { d.run = { state: 'error', hint: 'Le script ne produit aucune forme : la pièce est vide.', log: m.log }; updateScadStatus(); return; }
+    catch (e) { d.run = { state: 'error', hint: 'Résultat illisible : ' + e.message, log }; updateScadStatus(); return; }
+    if (!o || !o.tris.length) { d.run = { state: 'error', hint: 'Le script ne produit aucune forme : la pièce est vide.', log }; updateScadStatus(); return; }
     const first = !f.mesh;
     f.mesh = packMesh(o.verts, o.tris);
-    d.run = { state: 'ok', ms: m.ms, tris: o.tris.length / 3, warnings: diag.warnings, log: m.log };
+    d.run = { state: 'ok', ms: m.ms, tris: o.tris.length / 3, warnings: diag.warnings, log };
     updateScadStatus();
     preview();
     if (first) viewer.fit();

@@ -244,22 +244,28 @@ export function parseParamValue(p, text) {
 }
 
 // ---------- messages d'OpenSCAD -> explications ----------
+// lignes sans intérêt que le moteur affiche à chaque fois
+const NOISE = /Could not initialize localization|Fontconfig error: Cannot load default config/;
+export const scadCleanLog = (log = []) => log.map(String).filter((l) => !NOISE.test(l));
 export function scadDiagnose(log = []) {
-  const lines = log.map(String);
-  const errors = lines.filter((l) => /^(ERROR|ABORT|TRACE)\b|Parser error|Aborted\(/i.test(l));
-  const warnings = lines.filter((l) => /^WARNING\b/i.test(l));
-  const lineNums = [...new Set(errors.map((l) => /line\s+(\d+)/i.exec(l)).filter(Boolean).map((m) => +m[1]))];
+  const lines = scadCleanLog(log);
+  const isErr = (l) => /^(ERROR|ABORT|TRACE)\b|Parser error|Aborted\(|^Current top level object is (empty|not a 3D)|^Can't parse file/i.test(l);
+  const isWarn = (l) => /^WARNING\b/i.test(l);
+  const errors = lines.filter(isErr);
+  const warnings = lines.filter(isWarn);
+  const problems = lines.filter((l) => isErr(l) || isWarn(l)); // dans l'ordre, pour l'affichage et pour l'IA
+  const lineNums = [...new Set(lines.filter((l) => isErr(l) || /Can't (open|find)|unknown/i.test(l)).map((l) => /line\s+(\d+)/i.exec(l)).filter(Boolean).map((m) => +m[1]))];
   const all = lines.join('\n');
   let hint = '';
-  if (/Parser error|syntax error/i.test(all)) hint = 'Erreur de syntaxe' + (lineNums.length ? ' ligne ' + lineNums[0] : '') + ' : il manque sans doute un « ; », une parenthèse ou une accolade.';
-  else if (/Can't open (include|library|input)|Can't open library/i.test(all)) hint = 'Le script utilise une bibliothèque externe (include / use) absente ici : demandez à l’IA une version sans bibliothèque.';
-  else if (/top level object is a 2D object|2D object.*export|not a 3D object/i.test(all)) hint = 'Le script ne produit qu’une forme 2D : il faut l’extruder (linear_extrude) pour l’imprimer.';
-  else if (/top level object is empty|No top level geometry|Nothing to render/i.test(all)) hint = 'Le script ne produit aucune forme : la pièce est vide.';
+  if (/Parser error|syntax error/i.test(all)) hint = 'Erreur de syntaxe' + (lineNums.length ? ' ligne ' + lineNums[0] : '') + ' : il manque sans doute un « ; », une parenthèse ou une accolade (l’erreur peut être juste avant).';
+  else if (/Can't (open|find) (include|library|input)|Can't open library|Can't find include/i.test(all)) hint = 'Le script utilise une bibliothèque externe (include / use) absente ici : demandez à l’IA une version sans bibliothèque.';
+  else if (/Recursion detected/i.test(all)) hint = 'Le script tourne en boucle (fonction ou module qui s’appelle sans fin).';
+  else if (/Assertion .* failed/i.test(all)) hint = 'Une vérification du script a échoué (assert) : une valeur n’est pas acceptée.';
   else if (/Aborted\(|out of memory|Cannot enlarge memory|OOM/i.test(all)) hint = 'Calcul trop lourd pour la mémoire de l’appareil : baissez $fn ou simplifiez la pièce.';
-  else if (/Recursion detected|recursion/i.test(all)) hint = 'Le script tourne en boucle (récursion sans fin).';
-  else if (/Assertion .* failed|assert/i.test(errors.join('\n'))) hint = 'Une vérification du script a échoué (assert) : une valeur n’est pas acceptée.';
-  else if (/undefined (variable|function|module)|Ignoring unknown (variable|function|module)/i.test(all)) hint = 'Le script utilise un nom inconnu (variable, module ou fonction non défini).';
-  return { errors, warnings, lineNums, hint };
+  else if (/top level object is not a 3D object|top level object is a 2D object/i.test(all)) hint = 'Le script ne produit qu’une forme 2D : il faut l’extruder (linear_extrude) pour l’imprimer.';
+  else if (/Ignoring unknown (module|function)/i.test(all) && /top level object is empty/i.test(all)) hint = 'Le script appelle un module ou une fonction qui n’existe pas' + (lineNums.length ? ' (ligne ' + lineNums[0] + ')' : '') + '.';
+  else if (/top level object is empty|No top level geometry|Nothing to render/i.test(all)) hint = 'Le script ne produit aucune forme : la pièce est vide.';
+  return { errors, warnings, problems, lineNums, hint, lines };
 }
 
 // ---------- consigne à donner à l'IA ----------
