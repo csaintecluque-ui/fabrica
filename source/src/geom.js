@@ -294,6 +294,20 @@ export function rebuild(doc, opts = {}) {
         defNames[f.id] = f.label || 'Import';
         setBody(f.id, m);
         featBody[f.id] = f.id;
+      } else if (f.type === 'scad') {
+        if (!f.mesh) throw new Error('Pas encore de pièce : touchez « Générer » pour exécuter le script');
+        const { verts, tris } = unpackMesh(f.mesh);
+        let m;
+        try { m = meshToManifold(verts, tris); }
+        catch (e) { throw new Error('La forme produite par le script n’est pas un volume fermé : demandez à l’IA de corriger le script (pièces qui se touchent seulement par une arête, épaisseur nulle…).'); }
+        if (f.center !== false) { const bb = m.boundingBox(); const m2 = m.translate([-(bb.min[0] + bb.max[0]) / 2, -(bb.min[1] + bb.max[1]) / 2, -bb.min[2]]); m.delete(); m = m2; }
+        const at = (f.at || [0, 0, 0]).map((v) => N(v, scope, 0));
+        if (at.some((v) => v)) { const m2 = m.translate(at); m.delete(); m = m2; }
+        let parts = [m];
+        if (f.split) { const ps = m.decompose(); if (ps.length > 1) { m.delete(); parts = ps; } else ps.forEach((p) => p.delete()); }
+        const base = f.label || 'Script';
+        parts.forEach((sol, i) => { const id = f.id + '_' + i; defNames[id] = parts.length > 1 ? base + ' ' + (i + 1) : base; setBody(id, sol); });
+        featBody[f.id] = f.id + '_0';
       } else if (f.type === 'loft' || f.type === 'sweep') {
         const regionOf = (sk) => {
           const { regs, idx } = chosenRegions(sk, scope, null);

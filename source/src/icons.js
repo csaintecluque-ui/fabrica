@@ -115,6 +115,9 @@ const P = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   chevron: '<path d="M8 10l4 4 4-4"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/>',
+  code: '<path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.5 4.5l-3 15"/>',
+  play: '<path d="M7.5 5v14l11-7z"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>',
   magic: '<path d="M5 19L16 8"/><path d="M14 6l4 4"/><path d="M18 3v3M16.5 4.5h3M6 5v2.5M4.75 6.25h2.5M19 15v2.5M17.75 16.25h2.5"/>',
 };
 

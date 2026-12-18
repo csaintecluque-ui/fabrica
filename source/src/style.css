@@ -310,3 +310,43 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); padding
 #bodybar .rotb { box-shadow: inset 0 -3px 0 var(--rc); }
 #bodybar .rotb svg { color: var(--rc); }
 #bodybar .tb[disabled] { opacity: .4; pointer-events: none; }
+
+/* ---------- script OpenSCAD ---------- */
+.scad { display: flex; flex-direction: column; gap: 10px; }
+.scad-step { display: flex; flex-direction: column; gap: 6px; }
+.scad-sh { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+.scad-sh b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 12.5px; flex: none; }
+.scad textarea { width: 100%; resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.4; }
+.scad textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); border-color: var(--accent); }
+.scad .scad-code { font: 13px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace; min-height: 150px; white-space: pre; overflow: auto; tab-size: 2; }
+.scad-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.scad-row .grow, .scad-status .grow, .scad-ph .grow { flex: 1; }
+.btn:disabled { opacity: .5; pointer-events: none; }
+.scad-status { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--panel2); font-size: 13px; color: var(--muted); }
+.scad-line { display: flex; align-items: center; gap: 8px; }
+.scad-line > span:not(.spin) { flex: 1; min-width: 0; }
+.scad-line > .ic { flex: none; }
+.scad .scad-desc { font: inherit; }
+.scad-status.ok { color: var(--text); }
+.scad-status.ok .scad-line > .ic { color: var(--ok); }
+.scad-status.error { background: color-mix(in srgb, var(--danger) 10%, var(--panel)); color: var(--text); }
+.scad-errh { display: flex; align-items: flex-start; gap: 8px; }
+.scad-errh .ic { color: var(--danger); flex: none; margin-top: 1px; }
+.scad-err, .scad-log pre { margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; color: var(--text); }
+.scad-log { width: 100%; font-size: 12px; }
+.scad-log summary, .scad-opts summary { cursor: pointer; color: var(--muted); }
+.scad-opts { font-size: 13px; }
+.scad-opts > * + * { margin-top: 8px; }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: scadspin .8s linear infinite; flex: none; }
+@keyframes scadspin { to { transform: rotate(360deg); } }
+.scad-ph { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin-bottom: 6px; }
+.scad-group { grid-column: 1 / -1; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 4px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+.scad-params .fld.wide, .scad-params .scad-bool { grid-column: 1 / -1; }
+.scad-rng { display: flex; align-items: center; gap: 8px; }
+.scad-rng input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.scad-rng input[type=text] { width: 84px; flex: none; }
+.scad-bool span { color: var(--text); }
+@media (max-width: 430px) {
+  .scad .scad-code { min-height: 120px; font-size: 12.5px; }
+  .scad-params { grid-template-columns: 1fr; }
+}
